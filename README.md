@@ -345,19 +345,21 @@ Written in Go, using the official
 that generate payloads run sandboxed as WASI modules via
 [wazero](https://github.com/tetratelabs/wazero): no filesystem, network, or
 environment access, just stdin/stdout, so a malicious or compromised target
-can't use a probe to reach the host. The live dashboard will be a terminal UI
-built with [Bubble Tea](https://github.com/charmbracelet/bubbletea) rather
-than a web frontend.
+can't use a probe to reach the host. The live dashboard (`--dashboard`) is
+a terminal UI built with [Bubble Tea](https://github.com/charmbracelet/bubbletea),
+not a web frontend.
 
-The public packages (`findings`, `probe`, `scan`, `report`, `builtinprobes`)
-are deliberately kept outside `internal/`: Go's `internal/` import rule means
+The public packages (`findings`, `probe`, `scan`, `report`, `dashboard`,
+`builtinprobes`) are deliberately kept outside `internal/`: Go's `internal/`
+import rule means
 anything under `internal/...` can only ever be imported from within this
 module, so a type an out-of-tree package needs to reference has to live
 outside it from the start.
 
 ```
 cmd/
-  mcp-xray/          CLI entry point: flags -> scan.Runner -> report.Writer
+  mcp-xray/          CLI entry point: flags -> scan.Runner -> report.Writer,
+                     or (--dashboard) -> scan.Runner -> dashboard.Model
   example-server/    minimal real MCP server, used to smoke-test the pipeline
   probes/            WASI probe sources (compiled by scripts/build-probes.sh):
                      schemafuzz/, authbypass/, and ratelimit/
@@ -366,8 +368,13 @@ findings/            public: Finding, Severity
 probe/               public: ToolCaller, Snapshot, Probe/ToolProbe/ServerProbe,
                      SafetyPolicy, BlockedError, Outcome + Classify()
 scan/                public: Runner, the composition root that gates every
-                     call through a SafetyPolicy and aggregates Findings
-report/              public: Result, Writer (Text/JSON/SARIF), ExitCode()
+                     call through a SafetyPolicy and aggregates Findings;
+                     Event/EventKind + Options.OnEvent for observing a
+                     scan in progress (what the dashboard consumes)
+report/              public: Result, Writer (Text/JSON/SARIF), ExitCode(),
+                     SanitizeForTerminal()
+dashboard/           public: Model, a Bubble Tea live view of a scan in
+                     progress, built on scan.Options.OnEvent
 builtinprobes/       public: constructs mcp-xray's own probes as probe.Probe
                      values, the one bridge from internal/ to the public API
 
