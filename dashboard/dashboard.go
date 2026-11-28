@@ -23,6 +23,9 @@ type Model struct {
 	serverName    string
 	serverVersion string
 
+	currentProbe string
+	currentTool  string
+
 	finished      bool
 	finalFindings []findings.Finding
 	finalErr      error
@@ -65,11 +68,20 @@ func (m Model) Init() tea.Cmd {
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case eventMsg:
-		if msg.Kind == scan.EventScanDone {
+		switch msg.Kind {
+		case scan.EventScanDone:
 			m.finished = true
 			m.finalFindings = msg.Findings
 			m.finalErr = msg.Err
 			return m, nil
+		case scan.EventProbeStarted:
+			m.currentProbe = msg.ProbeID
+			m.currentTool = ""
+		case scan.EventToolStarted:
+			m.currentProbe = msg.ProbeID
+			m.currentTool = msg.Tool
+		case scan.EventProbeFinished:
+			m.currentTool = ""
 		}
 		return m, waitForEvent(m.events)
 	case channelClosedMsg:
@@ -83,5 +95,11 @@ func (m Model) View() string {
 	if m.finished {
 		return "scan complete\n"
 	}
-	return "scanning...\n"
+	if m.currentProbe == "" {
+		return "scanning...\n"
+	}
+	if m.currentTool != "" {
+		return "running: " + m.currentProbe + " on " + m.currentTool + "\n"
+	}
+	return "running: " + m.currentProbe + "\n"
 }

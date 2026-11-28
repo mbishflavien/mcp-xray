@@ -7,6 +7,8 @@ import (
 
 	"github.com/mbishflavien/mcp-xray/findings"
 	"github.com/mbishflavien/mcp-xray/scan"
+
+	tea "github.com/charmbracelet/bubbletea"
 )
 
 func TestNewModelStartsUnfinished(t *testing.T) {
@@ -103,5 +105,35 @@ func TestUpdateIgnoresOtherEventKinds(t *testing.T) {
 
 	if m.finished {
 		t.Error("a non-EventScanDone event should not mark the model finished")
+	}
+}
+
+func apply(m Model, msg tea.Msg) Model {
+	updated, _ := m.Update(msg)
+	return updated.(Model)
+}
+
+func TestUpdateTracksCurrentProbeAndTool(t *testing.T) {
+	m := NewModel("srv", "1.0.0", nil)
+
+	m = apply(m, eventMsg{Kind: scan.EventProbeStarted, ProbeID: "rate-limit"})
+	if m.currentProbe != "rate-limit" || m.currentTool != "" {
+		t.Errorf("after ProbeStarted: probe=%q tool=%q, want probe=%q tool=\"\"", m.currentProbe, m.currentTool, "rate-limit")
+	}
+	if !strings.Contains(m.View(), "rate-limit") {
+		t.Errorf("View() = %q, want it to mention the running probe", m.View())
+	}
+
+	m = apply(m, eventMsg{Kind: scan.EventToolStarted, ProbeID: "rate-limit", Tool: "greet"})
+	if m.currentTool != "greet" {
+		t.Errorf("after ToolStarted: tool=%q, want %q", m.currentTool, "greet")
+	}
+	if !strings.Contains(m.View(), "greet") {
+		t.Errorf("View() = %q, want it to mention the running tool", m.View())
+	}
+
+	m = apply(m, eventMsg{Kind: scan.EventProbeFinished, ProbeID: "rate-limit"})
+	if m.currentTool != "" {
+		t.Errorf("after ProbeFinished: tool=%q, want \"\" (no tool in progress)", m.currentTool)
 	}
 }
