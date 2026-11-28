@@ -16,8 +16,8 @@ import (
 	"github.com/mbishflavien/mcp-xray/report"
 	"github.com/mbishflavien/mcp-xray/scan"
 
-	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/bubbles/spinner"
+	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 )
 
