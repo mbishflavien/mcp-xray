@@ -10,12 +10,18 @@ package dashboard
 import (
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/mbishflavien/mcp-xray/findings"
 	"github.com/mbishflavien/mcp-xray/scan"
 
 	tea "github.com/charmbracelet/bubbletea"
 )
+
+// tickInterval is how often the elapsed-time display updates. A full
+// second is plenty for a human-readable clock and keeps the ticker from
+// doing any meaningful work between redraws.
+const tickInterval = time.Second
 
 // Model is a tea.Model: Bubble Tea drives it through Init/Update/View.
 // Its fields are built up incrementally - this is deliberately minimal
@@ -25,6 +31,9 @@ type Model struct {
 
 	serverName    string
 	serverVersion string
+
+	startTime time.Time
+	elapsed   time.Duration
 
 	currentProbe string
 	currentTool  string
@@ -40,7 +49,7 @@ type Model struct {
 // NewModel returns a dashboard Model that will read from events until it
 // sees scan.EventScanDone (or events is closed).
 func NewModel(serverName, serverVersion string, events <-chan scan.Event) Model {
-	return Model{serverName: serverName, serverVersion: serverVersion, events: events}
+	return Model{serverName: serverName, serverVersion: serverVersion, events: events, startTime: time.Now()}
 }
 
 // maxRecentFindings caps how many Findings View shows at once. A scan
@@ -57,6 +66,13 @@ type eventMsg scan.Event
 // defensive case so the dashboard still terminates cleanly rather than
 // hanging forever.
 type channelClosedMsg struct{}
+
+// tickMsg drives the elapsed-time display.
+type tickMsg time.Time
+
+func tick() tea.Cmd {
+	return tea.Tick(tickInterval, func(t time.Time) tea.Msg { return tickMsg(t) })
+}
 
 // waitForEvent reads exactly one scan.Event off ch and returns it as a
 // tea.Msg - the standard Bubble Tea pattern for consuming an external
@@ -75,11 +91,17 @@ func waitForEvent(ch <-chan scan.Event) tea.Cmd {
 }
 
 func (m Model) Init() tea.Cmd {
-	return waitForEvent(m.events)
+	return tea.Batch(waitForEvent(m.events), tick())
 }
 
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
+	case tickMsg:
+		if m.finished {
+			return m, nil
+		}
+		m.elapsed = time.Time(msg).Sub(m.startTime)
+		return m, tick()
 	case tea.KeyMsg:
 		switch msg.String() {
 		case "q", "ctrl+c":
@@ -123,16 +145,16 @@ func (m Model) View() string {
 
 	switch {
 	case m.finished:
-		fmt.Fprintf(&b, "scan complete: %d finding(s)\n", len(m.finalFindings))
+		fmt.Fprintf(&b, "scan complete (%s): %d finding(s)\n", m.elapsed.Round(time.Second), len(m.finalFindings))
 		if m.finalErr != nil {
 			fmt.Fprintf(&b, "probe error: %v\n", m.finalErr)
 		}
 	case m.currentProbe == "":
-		b.WriteString("scanning...\n")
+		fmt.Fprintf(&b, "scanning... (%s)\n", m.elapsed.Round(time.Second))
 	case m.currentTool != "":
-		fmt.Fprintf(&b, "running: %s on %s\n", m.currentProbe, m.currentTool)
+		fmt.Fprintf(&b, "running: %s on %s (%s)\n", m.currentProbe, m.currentTool, m.elapsed.Round(time.Second))
 	default:
-		fmt.Fprintf(&b, "running: %s\n", m.currentProbe)
+		fmt.Fprintf(&b, "running: %s (%s)\n", m.currentProbe, m.elapsed.Round(time.Second))
 	}
 
 	fmt.Fprintf(&b, "findings: critical=%d high=%d medium=%d low=%d info=%d\n",

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/mbishflavien/mcp-xray/findings"
 	"github.com/mbishflavien/mcp-xray/scan"
@@ -83,11 +84,34 @@ func TestInitReadsFromTheEventsChannel(t *testing.T) {
 		t.Fatal("Init() returned a nil cmd, want one that reads from events")
 	}
 
-	msg := cmd()
-	got, ok := msg.(eventMsg)
-	if !ok || got.ProbeID != "p" {
-		t.Errorf("Init()'s cmd produced %#v, want the event pushed onto the channel", msg)
+	// Init batches waitForEvent with the ticker (tick() blocks for a full
+	// tickInterval before returning), so run every sub-cmd concurrently
+	// and take whichever produces an eventMsg - that one has to be
+	// waitForEvent, since there's data waiting on the channel.
+	batch, ok := cmd().(tea.BatchMsg)
+	if !ok {
+		t.Fatalf("Init()'s cmd produced %#v, want a tea.BatchMsg", cmd())
 	}
+	msgs := make(chan tea.Msg, len(batch))
+	for _, sub := range batch {
+		go func(c tea.Cmd) { msgs <- c() }(sub)
+	}
+
+	timeout := time.After(2 * time.Second)
+	for range batch {
+		select {
+		case msg := <-msgs:
+			if got, ok := msg.(eventMsg); ok {
+				if got.ProbeID != "p" {
+					t.Errorf("waitForEvent produced %#v, want the event pushed onto the channel", got)
+				}
+				return
+			}
+		case <-timeout:
+			t.Fatal("timed out waiting for an eventMsg from Init()'s batch")
+		}
+	}
+	t.Fatal("no sub-command in Init()'s batch produced an eventMsg")
 }
 
 func TestUpdateReissuesWaitForEventAfterANonTerminalEvent(t *testing.T) {
@@ -140,6 +164,41 @@ func TestUpdateQuitAllowedEvenWhileRunning(t *testing.T) {
 	_, cmd := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("q")})
 	if cmd == nil {
 		t.Error("Update() on 'q' while a scan is still running: want tea.Quit, got nil cmd")
+	}
+}
+
+func TestInitStartsTheTicker(t *testing.T) {
+	m := NewModel("srv", "1.0.0", make(chan scan.Event))
+	if m.Init() == nil {
+		t.Fatal("Init() returned a nil cmd, want one that starts both waitForEvent and the ticker")
+	}
+}
+
+func TestUpdateOnTickAdvancesElapsedAndReissuesTick(t *testing.T) {
+	m := NewModel("srv", "1.0.0", nil)
+	m.startTime = time.Now().Add(-5 * time.Second)
+
+	updated, cmd := m.Update(tickMsg(time.Now()))
+	m = updated.(Model)
+
+	if cmd == nil {
+		t.Error("Update() on tickMsg while running returned a nil cmd, want the next tick")
+	}
+	if m.elapsed.Round(time.Second) != 5*time.Second {
+		t.Errorf("elapsed = %v, want ~5s", m.elapsed)
+	}
+	if !strings.Contains(m.View(), "5s") {
+		t.Errorf("View() = %q, want it to show the elapsed time", m.View())
+	}
+}
+
+func TestUpdateOnTickDoesNothingOnceFinished(t *testing.T) {
+	m := NewModel("srv", "1.0.0", nil)
+	m = apply(m, eventMsg{Kind: scan.EventScanDone})
+
+	_, cmd := m.Update(tickMsg(time.Now()))
+	if cmd != nil {
+		t.Error("Update() on tickMsg once finished returned a non-nil cmd, want nil - no point ticking further")
 	}
 }
 
