@@ -137,6 +137,37 @@ func TestRunnerOneProbeErrorDoesNotSuppressOthers(t *testing.T) {
 	}
 }
 
+func TestRunnerEmitsProbeStartedAndFinished(t *testing.T) {
+	caller := &fakeCaller{}
+	var kinds []EventKind
+	runner := NewRunner([]probe.Probe{
+		&fakeToolProbe{id: "tool-probe"},
+		&fakeServerProbe{id: "server-probe"},
+	}, Options{OnEvent: func(e Event) { kinds = append(kinds, e.Kind) }})
+
+	if _, err := runner.Run(context.Background(), caller, testSnapshot()); err != nil {
+		t.Fatalf("Run() error: %v", err)
+	}
+
+	want := []EventKind{EventProbeStarted, EventProbeFinished, EventProbeStarted, EventProbeFinished}
+	if len(kinds) != len(want) {
+		t.Fatalf("got %d events (%v), want %d", len(kinds), kinds, len(want))
+	}
+	for i, k := range want {
+		if kinds[i] != k {
+			t.Errorf("event %d = %v, want %v", i, kinds[i], k)
+		}
+	}
+}
+
+func TestRunnerNilOnEventDoesNotPanic(t *testing.T) {
+	caller := &fakeCaller{}
+	runner := NewRunner([]probe.Probe{&fakeToolProbe{id: "fake"}}, Options{})
+	if _, err := runner.Run(context.Background(), caller, testSnapshot()); err != nil {
+		t.Fatalf("Run() error: %v", err)
+	}
+}
+
 func TestEventKindString(t *testing.T) {
 	cases := map[EventKind]string{
 		EventProbeStarted:  "probe_started",

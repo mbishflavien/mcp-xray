@@ -119,6 +119,7 @@ func (r *Runner) Run(ctx context.Context, caller probe.ToolCaller, snap probe.Sn
 
 	for _, p := range r.probes {
 		if tp, ok := p.(probe.ToolProbe); ok {
+			r.emit(Event{Kind: EventProbeStarted, ProbeID: p.ID()})
 			for _, tool := range snap.Tools {
 				tc := probe.ToolContext{
 					Caller:      gated,
@@ -132,8 +133,10 @@ func (r *Runner) Run(ctx context.Context, caller probe.ToolCaller, snap probe.Sn
 					errs = append(errs, fmt.Errorf("%s/%s: %w", p.ID(), tool.Name, err))
 				}
 			}
+			r.emit(Event{Kind: EventProbeFinished, ProbeID: p.ID()})
 		}
 		if sp, ok := p.(probe.ServerProbe); ok {
+			r.emit(Event{Kind: EventProbeStarted, ProbeID: p.ID()})
 			sc := probe.ServerContext{
 				Caller:      gated,
 				Snapshot:    snap,
@@ -144,10 +147,19 @@ func (r *Runner) Run(ctx context.Context, caller probe.ToolCaller, snap probe.Sn
 			if err != nil {
 				errs = append(errs, fmt.Errorf("%s: %w", p.ID(), err))
 			}
+			r.emit(Event{Kind: EventProbeFinished, ProbeID: p.ID()})
 		}
 	}
 
 	return all, errors.Join(errs...)
+}
+
+// emit calls Options.OnEvent if one was given; a no-op otherwise, so
+// every call site in Run stays unconditional.
+func (r *Runner) emit(e Event) {
+	if r.opts.OnEvent != nil {
+		r.opts.OnEvent(e)
+	}
 }
 
 // gatedCaller wraps a real probe.ToolCaller so every call is checked
