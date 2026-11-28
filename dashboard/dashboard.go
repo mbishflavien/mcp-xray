@@ -16,6 +16,7 @@ import (
 	"github.com/mbishflavien/mcp-xray/scan"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/bubbles/spinner"
 )
 
 // tickInterval is how often the elapsed-time display updates. A full
@@ -34,6 +35,7 @@ type Model struct {
 
 	startTime time.Time
 	elapsed   time.Duration
+	spin      spinner.Model
 
 	currentProbe string
 	currentTool  string
@@ -49,7 +51,13 @@ type Model struct {
 // NewModel returns a dashboard Model that will read from events until it
 // sees scan.EventScanDone (or events is closed).
 func NewModel(serverName, serverVersion string, events <-chan scan.Event) Model {
-	return Model{serverName: serverName, serverVersion: serverVersion, events: events, startTime: time.Now()}
+	return Model{
+		serverName:    serverName,
+		serverVersion: serverVersion,
+		events:        events,
+		startTime:     time.Now(),
+		spin:          spinner.New(spinner.WithSpinner(spinner.Dot)),
+	}
 }
 
 // maxRecentFindings caps how many Findings View shows at once. A scan
@@ -91,11 +99,18 @@ func waitForEvent(ch <-chan scan.Event) tea.Cmd {
 }
 
 func (m Model) Init() tea.Cmd {
-	return tea.Batch(waitForEvent(m.events), tick())
+	return tea.Batch(waitForEvent(m.events), tick(), m.spin.Tick)
 }
 
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
+	case spinner.TickMsg:
+		if m.finished {
+			return m, nil
+		}
+		var cmd tea.Cmd
+		m.spin, cmd = m.spin.Update(msg)
+		return m, cmd
 	case tickMsg:
 		if m.finished {
 			return m, nil
@@ -145,16 +160,16 @@ func (m Model) View() string {
 
 	switch {
 	case m.finished:
-		fmt.Fprintf(&b, "scan complete (%s): %d finding(s)\n", m.elapsed.Round(time.Second), len(m.finalFindings))
+		fmt.Fprintf(&b, "✓ scan complete (%s): %d finding(s)\n", m.elapsed.Round(time.Second), len(m.finalFindings))
 		if m.finalErr != nil {
 			fmt.Fprintf(&b, "probe error: %v\n", m.finalErr)
 		}
 	case m.currentProbe == "":
-		fmt.Fprintf(&b, "scanning... (%s)\n", m.elapsed.Round(time.Second))
+		fmt.Fprintf(&b, "%s scanning... (%s)\n", m.spin.View(), m.elapsed.Round(time.Second))
 	case m.currentTool != "":
-		fmt.Fprintf(&b, "running: %s on %s (%s)\n", m.currentProbe, m.currentTool, m.elapsed.Round(time.Second))
+		fmt.Fprintf(&b, "%s running: %s on %s (%s)\n", m.spin.View(), m.currentProbe, m.currentTool, m.elapsed.Round(time.Second))
 	default:
-		fmt.Fprintf(&b, "running: %s (%s)\n", m.currentProbe, m.elapsed.Round(time.Second))
+		fmt.Fprintf(&b, "%s running: %s (%s)\n", m.spin.View(), m.currentProbe, m.elapsed.Round(time.Second))
 	}
 
 	fmt.Fprintf(&b, "findings: critical=%d high=%d medium=%d low=%d info=%d\n",

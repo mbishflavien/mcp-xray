@@ -192,6 +192,34 @@ func TestUpdateOnTickAdvancesElapsedAndReissuesTick(t *testing.T) {
 	}
 }
 
+func TestUpdateOnSpinnerTickReissuesWhileRunning(t *testing.T) {
+	m := NewModel("srv", "1.0.0", nil)
+
+	_, cmd := m.Update(m.spin.Tick())
+	if cmd == nil {
+		t.Error("Update() on the spinner's own tick while running returned a nil cmd, want the next spin")
+	}
+}
+
+func TestUpdateOnSpinnerTickDoesNothingOnceFinished(t *testing.T) {
+	m := NewModel("srv", "1.0.0", nil)
+	m = apply(m, eventMsg{Kind: scan.EventScanDone})
+
+	_, cmd := m.Update(m.spin.Tick())
+	if cmd != nil {
+		t.Error("Update() on a spinner tick once finished returned a non-nil cmd, want nil")
+	}
+}
+
+func TestFinishedViewShowsADoneMarkerNotASpinner(t *testing.T) {
+	m := NewModel("srv", "1.0.0", nil)
+	m = apply(m, eventMsg{Kind: scan.EventScanDone})
+
+	if !strings.Contains(m.View(), "complete") {
+		t.Errorf("View() = %q, want it to say the scan is complete", m.View())
+	}
+}
+
 func TestUpdateOnTickDoesNothingOnceFinished(t *testing.T) {
 	m := NewModel("srv", "1.0.0", nil)
 	m = apply(m, eventMsg{Kind: scan.EventScanDone})
