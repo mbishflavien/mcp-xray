@@ -136,3 +136,19 @@ func TestRunnerOneProbeErrorDoesNotSuppressOthers(t *testing.T) {
 		t.Errorf("healthy probe produced %d findings, want %d (one per tool)", healthyCount, len(testSnapshot().Tools))
 	}
 }
+
+func TestEventKindString(t *testing.T) {
+	cases := map[EventKind]string{
+		EventProbeStarted:  "probe_started",
+		EventToolStarted:   "tool_started",
+		EventFinding:       "finding",
+		EventProbeFinished: "probe_finished",
+		EventScanDone:      "scan_done",
+		EventKind(99):      "unknown",
+	}
+	for kind, want := range cases {
+		if got := kind.String(); got != want {
+			t.Errorf("%v.String() = %q, want %q", kind, got, want)
+		}
+	}
+}

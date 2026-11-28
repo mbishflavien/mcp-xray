@@ -17,6 +17,69 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
+// EventKind identifies what kind of thing happened during a Run, for a
+// caller (for example the dashboard package's live view) that wants to
+// observe a scan while it's still in progress rather than only seeing the
+// final aggregated Findings.
+type EventKind int
+
+const (
+	// EventProbeStarted fires once, right before a probe's first call.
+	EventProbeStarted EventKind = iota
+	// EventToolStarted fires before a ToolProbe's call against one tool.
+	// ServerProbes have no per-tool granularity to report, so they never
+	// emit this.
+	EventToolStarted
+	// EventFinding fires once per Finding, as soon as it's known. For a
+	// ToolProbe this is effectively live (right after that tool's call
+	// returns); a ServerProbe has no per-tool granularity in RunServer's
+	// signature, so all of its Findings fire in one batch when RunServer
+	// returns, not as they're discovered.
+	EventFinding
+	// EventProbeFinished fires once, after a probe's last call.
+	EventProbeFinished
+	// EventScanDone fires exactly once, as the very last Event, carrying
+	// every Finding Run is about to return and its joined error (if any) -
+	// so a consumer never needs a second channel or sentinel value to
+	// know the scan is over.
+	EventScanDone
+)
+
+func (k EventKind) String() string {
+	switch k {
+	case EventProbeStarted:
+		return "probe_started"
+	case EventToolStarted:
+		return "tool_started"
+	case EventFinding:
+		return "finding"
+	case EventProbeFinished:
+		return "probe_finished"
+	case EventScanDone:
+		return "scan_done"
+	default:
+		return "unknown"
+	}
+}
+
+// Event is one thing that happened during a Run, delivered synchronously
+// to Options.OnEvent as it happens.
+type Event struct {
+	Kind EventKind
+	// ProbeID is set for every Kind except EventScanDone.
+	ProbeID string
+	// Tool is set for EventToolStarted, and for EventProbeStarted when the
+	// probe is a ToolProbe (empty for a ServerProbe).
+	Tool string
+	// Finding is set only for EventFinding.
+	Finding findings.Finding
+	// Findings and Err are set only for EventScanDone: Findings is every
+	// Finding Run is about to return, and Err is Run's joined probe error
+	// (nil if every probe succeeded).
+	Findings []findings.Finding
+	Err      error
+}
+
 // Options configures a Runner.
 type Options struct {
 	// CallTimeout is the default per-call timeout handed to every probe
