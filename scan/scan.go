@@ -161,7 +161,9 @@ func (r *Runner) Run(ctx context.Context, caller probe.ToolCaller, snap probe.Sn
 		}
 	}
 
-	return all, errors.Join(errs...)
+	joined := errors.Join(errs...)
+	r.emit(Event{Kind: EventScanDone, Findings: all, Err: joined})
+	return all, joined
 }
 
 // emit calls Options.OnEvent if one was given; a no-op otherwise, so

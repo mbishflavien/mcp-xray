@@ -224,6 +224,40 @@ func TestRunnerEmitsFindingEvents(t *testing.T) {
 	}
 }
 
+func TestRunnerEmitsScanDoneLast(t *testing.T) {
+	caller := &fakeCaller{}
+	var events []Event
+	runner := NewRunner([]probe.Probe{
+		&fakeToolProbe{id: "broken", wantErr: errors.New("boom")},
+		&fakeToolProbe{id: "healthy"},
+	}, Options{OnEvent: func(e Event) { events = append(events, e) }})
+
+	found, err := runner.Run(context.Background(), caller, testSnapshot())
+	if err == nil {
+		t.Fatal("expected the broken probe's error to surface")
+	}
+
+	if len(events) == 0 || events[len(events)-1].Kind != EventScanDone {
+		t.Fatalf("last event = %v, want EventScanDone last", events)
+	}
+	done := events[len(events)-1]
+	if len(done.Findings) != len(found) {
+		t.Errorf("EventScanDone.Findings has %d findings, want %d (Run's own return value)", len(done.Findings), len(found))
+	}
+	if done.Err == nil {
+		t.Error("EventScanDone.Err = nil, want Run's joined error")
+	}
+	if done.Err.Error() != err.Error() {
+		t.Errorf("EventScanDone.Err = %v, want %v", done.Err, err)
+	}
+
+	for _, e := range events[:len(events)-1] {
+		if e.Kind == EventScanDone {
+			t.Error("EventScanDone fired more than once, or before the end of Run")
+		}
+	}
+}
+
 func TestRunnerNilOnEventDoesNotPanic(t *testing.T) {
 	caller := &fakeCaller{}
 	runner := NewRunner([]probe.Probe{&fakeToolProbe{id: "fake"}}, Options{})
