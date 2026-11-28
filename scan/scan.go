@@ -88,6 +88,12 @@ type Options struct {
 	CallTimeout time.Duration
 	// Policy gates every tool call. A nil Policy allows every call.
 	Policy probe.SafetyPolicy
+	// OnEvent, if non-nil, is called synchronously from within Run as
+	// each Event happens - a consumer (for example the dashboard
+	// package) can observe a scan in progress rather than only seeing
+	// the final aggregated Findings once Run returns. Nil by default, so
+	// existing callers see no change in behavior.
+	OnEvent func(Event)
 }
 
 // Runner runs a fixed set of probes against a target server.
