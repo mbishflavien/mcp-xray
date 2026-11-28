@@ -130,6 +130,9 @@ func (r *Runner) Run(ctx context.Context, caller probe.ToolCaller, snap probe.Sn
 				}
 				found, err := tp.RunTool(ctx, tc)
 				all = append(all, found...)
+				for _, f := range found {
+					r.emit(Event{Kind: EventFinding, ProbeID: p.ID(), Finding: f})
+				}
 				if err != nil {
 					errs = append(errs, fmt.Errorf("%s/%s: %w", p.ID(), tool.Name, err))
 				}
@@ -145,6 +148,12 @@ func (r *Runner) Run(ctx context.Context, caller probe.ToolCaller, snap probe.Sn
 			}
 			found, err := sp.RunServer(ctx, sc)
 			all = append(all, found...)
+			// RunServer's signature has no per-tool granularity to report,
+			// so these fire all at once here rather than streaming in as
+			// they're discovered - see EventFinding's doc comment.
+			for _, f := range found {
+				r.emit(Event{Kind: EventFinding, ProbeID: p.ID(), Finding: f})
+			}
 			if err != nil {
 				errs = append(errs, fmt.Errorf("%s: %w", p.ID(), err))
 			}

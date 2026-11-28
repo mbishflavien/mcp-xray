@@ -190,6 +190,40 @@ func TestRunnerEmitsToolStartedPerTool(t *testing.T) {
 	}
 }
 
+func TestRunnerEmitsFindingEvents(t *testing.T) {
+	caller := &fakeCaller{}
+	var fromToolProbe, fromServerProbe int
+	runner := NewRunner([]probe.Probe{
+		&fakeToolProbe{id: "tool-probe"},
+		&fakeServerProbe{id: "server-probe"},
+	}, Options{OnEvent: func(e Event) {
+		if e.Kind != EventFinding {
+			return
+		}
+		switch e.ProbeID {
+		case "tool-probe":
+			fromToolProbe++
+		case "server-probe":
+			fromServerProbe++
+		}
+	}})
+
+	found, err := runner.Run(context.Background(), caller, testSnapshot())
+	if err != nil {
+		t.Fatalf("Run() error: %v", err)
+	}
+
+	if fromToolProbe != len(testSnapshot().Tools) {
+		t.Errorf("got %d EventFinding from the tool probe, want %d (one per tool)", fromToolProbe, len(testSnapshot().Tools))
+	}
+	if fromServerProbe != 1 {
+		t.Errorf("got %d EventFinding from the server probe, want 1", fromServerProbe)
+	}
+	if fromToolProbe+fromServerProbe != len(found) {
+		t.Errorf("emitted %d EventFinding total, want exactly as many as Run returned (%d)", fromToolProbe+fromServerProbe, len(found))
+	}
+}
+
 func TestRunnerNilOnEventDoesNotPanic(t *testing.T) {
 	caller := &fakeCaller{}
 	runner := NewRunner([]probe.Probe{&fakeToolProbe{id: "fake"}}, Options{})
