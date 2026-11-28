@@ -54,6 +54,7 @@ func run(args []string) (int, error) {
 	var headers repeatableFlag
 	fs.Var(&headers, "header", `send this header ("Name: value") with every HTTP request; only valid with -url (repeatable)`)
 	insecureSkipTLSVerify := fs.Bool("insecure-skip-tls-verify", false, "disable TLS certificate verification for -url (dangerous: only for a server you control using a self-signed certificate)")
+	dashboardMode := fs.Bool("dashboard", false, "show a live terminal dashboard of the scan in progress, instead of a one-shot report")
 	fs.Usage = func() {
 		fmt.Fprintln(fs.Output(), "usage: mcp-xray [flags] -- <command to start the MCP server> [args...]")
 		fmt.Fprintln(fs.Output(), "       mcp-xray [flags] -url <http(s) endpoint> --")
@@ -82,6 +83,10 @@ func run(args []string) (int, error) {
 		if *insecureSkipTLSVerify {
 			return 0, fmt.Errorf("-insecure-skip-tls-verify only applies to -url; it has no effect on a stdio command")
 		}
+	}
+
+	if *dashboardMode && *format != "text" {
+		return 0, fmt.Errorf("-dashboard and -format are mutually exclusive; the dashboard replaces the one-shot report entirely")
 	}
 
 	parsedHeaders := make(map[string]string, len(headers))

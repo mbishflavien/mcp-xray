@@ -141,3 +141,13 @@ func TestRunConnectsOverHTTP(t *testing.T) {
 		t.Errorf("output = %q, want it to mention the server name", output)
 	}
 }
+
+func TestRunRejectsDashboardWithNonDefaultFormat(t *testing.T) {
+	_, err := run([]string{"-dashboard", "-format", "json", "--", "echo", "hi"})
+	if err == nil {
+		t.Fatal("run() with -dashboard and a non-default -format: want an error, got nil")
+	}
+	if !strings.Contains(err.Error(), "mutually exclusive") {
+		t.Errorf("error = %q, want it to mention they're mutually exclusive", err)
+	}
+}
