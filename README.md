@@ -323,6 +323,9 @@ go build -o bin/example-server ./cmd/example-server   # a minimal MCP server to 
 ./bin/example-server -http :8080 &
 ./bin/mcp-xray --url http://localhost:8080 --
 ./bin/mcp-xray --url https://example.com/mcp -header "Authorization: Bearer $TOKEN" --
+
+# or watch the scan live in a terminal UI instead of a one-shot report:
+./bin/mcp-xray --dashboard -- ./bin/example-server
 ```
 
 `go test ./...` instantiates a fresh WASI runtime per sandboxed call (no
