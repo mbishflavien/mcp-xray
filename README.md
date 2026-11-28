@@ -25,9 +25,8 @@ Point it at an MCP server - over stdio, or over HTTP (`--url`) - and it:
   probe can't actually invoke something like `delete_all_records` without an
   explicit `--allow-tool` opt-in.
 - Scores the outcome by severity and reports it as text, JSON, or SARIF
-  (`--format`), with `--fail-on <severity>` for CI gating.
-
-Still missing, planned next: a live terminal dashboard.
+  (`--format`), with `--fail-on <severity>` for CI gating - or, with
+  `--dashboard`, shows the scan live in a terminal UI instead.
 
 ## Status
 
@@ -128,9 +127,8 @@ this was verified with a standalone runner built from the public API
 `cmd/example-server` binary, confirming the four findings above with no
 other probe's crash in the way.
 
-Still missing: the live terminal dashboard; and caching the compiled WASI
-module across probe runs (every sandboxed call currently recompiles it,
-which is correct but slow).
+Still missing: caching the compiled WASI module across probe runs (every
+sandboxed call currently recompiles it, which is correct but slow).
 
 ### The HTTP transport
 
