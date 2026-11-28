@@ -54,6 +54,48 @@ func TestUpdateOnChannelClosedMarksFinished(t *testing.T) {
 	}
 }
 
+func TestInitReadsFromTheEventsChannel(t *testing.T) {
+	ch := make(chan scan.Event, 1)
+	ch <- scan.Event{Kind: scan.EventProbeStarted, ProbeID: "p"}
+
+	m := NewModel("srv", "1.0.0", ch)
+	cmd := m.Init()
+	if cmd == nil {
+		t.Fatal("Init() returned a nil cmd, want one that reads from events")
+	}
+
+	msg := cmd()
+	got, ok := msg.(eventMsg)
+	if !ok || got.ProbeID != "p" {
+		t.Errorf("Init()'s cmd produced %#v, want the event pushed onto the channel", msg)
+	}
+}
+
+func TestUpdateReissuesWaitForEventAfterANonTerminalEvent(t *testing.T) {
+	ch := make(chan scan.Event, 1)
+	m := NewModel("srv", "1.0.0", ch)
+
+	_, cmd := m.Update(eventMsg{Kind: scan.EventProbeStarted, ProbeID: "p"})
+	if cmd == nil {
+		t.Fatal("Update() on a non-terminal event returned a nil cmd, want one that keeps reading")
+	}
+
+	ch <- scan.Event{Kind: scan.EventToolStarted, Tool: "greet"}
+	msg := cmd()
+	got, ok := msg.(eventMsg)
+	if !ok || got.Tool != "greet" {
+		t.Errorf("re-issued cmd produced %#v, want the next event on the channel", msg)
+	}
+}
+
+func TestUpdateDoesNotReissueWaitForEventOnceFinished(t *testing.T) {
+	m := NewModel("srv", "1.0.0", nil)
+	_, cmd := m.Update(eventMsg{Kind: scan.EventScanDone})
+	if cmd != nil {
+		t.Error("Update() on EventScanDone returned a non-nil cmd, want nil - there's nothing left to read")
+	}
+}
+
 func TestUpdateIgnoresOtherEventKinds(t *testing.T) {
 	m := NewModel("srv", "1.0.0", nil)
 	updated, _ := m.Update(eventMsg{Kind: scan.EventProbeStarted, ProbeID: "p"})

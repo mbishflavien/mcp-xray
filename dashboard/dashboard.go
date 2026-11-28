@@ -42,8 +42,24 @@ type eventMsg scan.Event
 // hanging forever.
 type channelClosedMsg struct{}
 
+// waitForEvent reads exactly one scan.Event off ch and returns it as a
+// tea.Msg - the standard Bubble Tea pattern for consuming an external
+// channel. Update re-issues this after every non-terminal event, so the
+// model keeps draining the channel one message at a time; it's not
+// re-issued once the model is finished, since there's nothing more to
+// read either way (Run has already returned by then).
+func waitForEvent(ch <-chan scan.Event) tea.Cmd {
+	return func() tea.Msg {
+		e, ok := <-ch
+		if !ok {
+			return channelClosedMsg{}
+		}
+		return eventMsg(e)
+	}
+}
+
 func (m Model) Init() tea.Cmd {
-	return nil
+	return waitForEvent(m.events)
 }
 
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -53,8 +69,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.finished = true
 			m.finalFindings = msg.Findings
 			m.finalErr = msg.Err
+			return m, nil
 		}
-		return m, nil
+		return m, waitForEvent(m.events)
 	case channelClosedMsg:
 		m.finished = true
 		return m, nil
