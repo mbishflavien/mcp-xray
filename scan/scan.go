@@ -68,8 +68,8 @@ type Event struct {
 	Kind EventKind
 	// ProbeID is set for every Kind except EventScanDone.
 	ProbeID string
-	// Tool is set for EventToolStarted, and for EventProbeStarted when the
-	// probe is a ToolProbe (empty for a ServerProbe).
+	// Tool is set only for EventToolStarted - which tool the probe is
+	// about to call.
 	Tool string
 	// Finding is set only for EventFinding.
 	Finding findings.Finding
@@ -121,6 +121,7 @@ func (r *Runner) Run(ctx context.Context, caller probe.ToolCaller, snap probe.Sn
 		if tp, ok := p.(probe.ToolProbe); ok {
 			r.emit(Event{Kind: EventProbeStarted, ProbeID: p.ID()})
 			for _, tool := range snap.Tools {
+				r.emit(Event{Kind: EventToolStarted, ProbeID: p.ID(), Tool: tool.Name})
 				tc := probe.ToolContext{
 					Caller:      gated,
 					Tool:        tool,

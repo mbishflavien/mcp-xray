@@ -143,7 +143,11 @@ func TestRunnerEmitsProbeStartedAndFinished(t *testing.T) {
 	runner := NewRunner([]probe.Probe{
 		&fakeToolProbe{id: "tool-probe"},
 		&fakeServerProbe{id: "server-probe"},
-	}, Options{OnEvent: func(e Event) { kinds = append(kinds, e.Kind) }})
+	}, Options{OnEvent: func(e Event) {
+		if e.Kind == EventProbeStarted || e.Kind == EventProbeFinished {
+			kinds = append(kinds, e.Kind)
+		}
+	}})
 
 	if _, err := runner.Run(context.Background(), caller, testSnapshot()); err != nil {
 		t.Fatalf("Run() error: %v", err)
@@ -156,6 +160,32 @@ func TestRunnerEmitsProbeStartedAndFinished(t *testing.T) {
 	for i, k := range want {
 		if kinds[i] != k {
 			t.Errorf("event %d = %v, want %v", i, kinds[i], k)
+		}
+	}
+}
+
+func TestRunnerEmitsToolStartedPerTool(t *testing.T) {
+	caller := &fakeCaller{}
+	var tools []string
+	runner := NewRunner([]probe.Probe{&fakeToolProbe{id: "tool-probe"}}, Options{
+		OnEvent: func(e Event) {
+			if e.Kind == EventToolStarted {
+				tools = append(tools, e.Tool)
+			}
+		},
+	})
+
+	if _, err := runner.Run(context.Background(), caller, testSnapshot()); err != nil {
+		t.Fatalf("Run() error: %v", err)
+	}
+
+	want := []string{"safe_tool", "delete_all_records"}
+	if len(tools) != len(want) {
+		t.Fatalf("got tools %v, want %v", tools, want)
+	}
+	for i, name := range want {
+		if tools[i] != name {
+			t.Errorf("tools[%d] = %q, want %q", i, tools[i], name)
 		}
 	}
 }
