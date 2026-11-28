@@ -17,7 +17,32 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/bubbles/spinner"
+	"github.com/charmbracelet/lipgloss"
 )
+
+var (
+	headerStyle = lipgloss.NewStyle().Bold(true)
+	footerStyle = lipgloss.NewStyle().Faint(true)
+)
+
+// severityStyle colors a Finding line by how serious it is, most severe
+// drawing the most attention - critical/high in red (critical also bold),
+// medium in yellow, low/info in a dimmer color, matching the usual CLI
+// convention of red-means-worst.
+func severityStyle(sev findings.Severity) lipgloss.Style {
+	switch sev {
+	case findings.Critical:
+		return lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("9"))
+	case findings.High:
+		return lipgloss.NewStyle().Foreground(lipgloss.Color("1"))
+	case findings.Medium:
+		return lipgloss.NewStyle().Foreground(lipgloss.Color("3"))
+	case findings.Low:
+		return lipgloss.NewStyle().Foreground(lipgloss.Color("6"))
+	default:
+		return lipgloss.NewStyle().Foreground(lipgloss.Color("8"))
+	}
+}
 
 // tickInterval is how often the elapsed-time display updates. A full
 // second is plenty for a human-readable clock and keeps the ticker from
@@ -158,6 +183,8 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 func (m Model) View() string {
 	var b strings.Builder
 
+	fmt.Fprintf(&b, "%s\n\n", headerStyle.Render(fmt.Sprintf("mcp-xray: %s %s", m.serverName, m.serverVersion)))
+
 	switch {
 	case m.finished:
 		fmt.Fprintf(&b, "✓ scan complete (%s): %d finding(s)\n", m.elapsed.Round(time.Second), len(m.finalFindings))
@@ -178,8 +205,14 @@ func (m Model) View() string {
 		m.severityCounts[findings.Info])
 
 	for _, f := range m.recentFindings {
-		fmt.Fprintf(&b, "  [%s] %s: %s\n", f.Severity, f.Target, f.Title)
+		line := fmt.Sprintf("  [%s] %s: %s", f.Severity, f.Target, f.Title)
+		b.WriteString(severityStyle(f.Severity).Render(line))
+		b.WriteString("\n")
 	}
+
+	b.WriteString("\n")
+	b.WriteString(footerStyle.Render("press q to quit"))
+	b.WriteString("\n")
 
 	return b.String()
 }

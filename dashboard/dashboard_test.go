@@ -3,6 +3,7 @@ package dashboard
 import (
 	"errors"
 	"fmt"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -11,7 +12,17 @@ import (
 	"github.com/mbishflavien/mcp-xray/scan"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
+	"github.com/muesli/termenv"
 )
+
+// TestMain disables ANSI color rendering for every test in this package,
+// so View()'s assertions can check for plain substrings regardless of
+// whether the test runner's stdout happens to look like a color terminal.
+func TestMain(m *testing.M) {
+	lipgloss.SetColorProfile(termenv.Ascii)
+	os.Exit(m.Run())
+}
 
 func TestNewModelStartsUnfinished(t *testing.T) {
 	m := NewModel("srv", "1.0.0", nil)
