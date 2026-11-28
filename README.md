@@ -197,6 +197,57 @@ actually was, silently hiding exactly the kind of finding mcp-xray exists
 to catch. Fixed by classifying that specific code as `OutcomeCrash`
 before the generic JSON-RPC-error branch runs.
 
+### The live dashboard
+
+`--dashboard` replaces the one-shot text/JSON/SARIF report with a
+terminal UI (`dashboard` package, built on
+[Bubble Tea](https://github.com/charmbracelet/bubbletea)) that updates
+while the scan is still running: which probe and tool are active, an
+elapsed-time clock, a spinner, findings counted by severity as they
+arrive, and the most recent ones by title.
+
+`scan.Runner` didn't have any way to report progress mid-scan before
+this - `Run` only ever returned once every probe had finished. Rather
+than build a second, parallel "observable" runner, `scan.Options` gained
+one field, `OnEvent func(Event)`, that `Run` calls synchronously at five
+points (a probe starting, a tool starting, a Finding, a probe finishing,
+and a terminal `EventScanDone` carrying everything `Run` is about to
+return). It's nil by default, so every existing caller - the CLI's
+text/JSON/SARIF paths, `scan_test.go`'s own tests - is unaffected.
+`cmd/mcp-xray` runs `Run` in a goroutine feeding a buffered channel from
+`OnEvent`, and `dashboard.Model` reads it with the standard Bubble Tea
+"re-issue a `tea.Cmd` that reads one channel message" pattern - the model
+itself stays a plain, synchronous state machine its own tests drive
+directly with synthetic events, no real terminal required.
+
+One real limitation falls straight out of `probe.ServerProbe`'s existing
+shape: a `ServerProbe` like rate-limit has no per-tool granularity to
+report mid-call, so all of its Findings arrive in one `EventFinding`
+batch when `RunServer` returns rather than streaming in - confirmed by
+actually watching the dashboard against `example-server`: it sits on
+"running: rate-limit" with no tool name and `findings: 0` for the whole
+time rate-limit bursts every tool internally, then everything appears at
+once. This is a real, documented tradeoff, not a bug - fixing it would
+mean changing `ServerProbe`'s interface, out of scope here.
+
+Every attacker-controlled string the dashboard renders - `ServerName`/
+`ServerVersion`, the currently running tool's name, every Finding's
+`Target`/`Title`, a probe error's text - is run through
+`report.SanitizeForTerminal` (exported from `report/text.go` for exactly
+this) before reaching lipgloss, the same control-character stripping
+`report.Text()`'s one-shot writer already does. A live, constantly
+redrawing view is if anything a more direct target for a terminal-escape
+injection than a single printed report.
+
+Verified by actually running it against `cmd/example-server`: the live
+view renders real ANSI terminal control sequences (cursor hide, redraw
+in place) and updates every second even over a non-interactive
+stdout, the spinner animates, the elapsed clock advances, and the
+probe/tool status line tracks the real scan exactly as `scan.Event`
+reports it. Quitting (`q`/ctrl+C) is covered by `dashboard`'s own unit
+tests rather than an end-to-end run, since driving a real keypress into
+a Bubble Tea program non-interactively needs a pty.
+
 ### Hardening against the server it's scanning
 
 mcp-xray's own threat model is that the MCP server being scanned may be
