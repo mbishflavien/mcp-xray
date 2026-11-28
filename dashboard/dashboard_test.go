@@ -2,6 +2,7 @@ package dashboard
 
 import (
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -135,5 +136,46 @@ func TestUpdateTracksCurrentProbeAndTool(t *testing.T) {
 	m = apply(m, eventMsg{Kind: scan.EventProbeFinished, ProbeID: "rate-limit"})
 	if m.currentTool != "" {
 		t.Errorf("after ProbeFinished: tool=%q, want \"\" (no tool in progress)", m.currentTool)
+	}
+}
+
+func TestUpdateCountsFindingsBySeverity(t *testing.T) {
+	m := NewModel("srv", "1.0.0", nil)
+	m = apply(m, eventMsg{Kind: scan.EventFinding, Finding: findings.Finding{Severity: findings.High, Title: "a"}})
+	m = apply(m, eventMsg{Kind: scan.EventFinding, Finding: findings.Finding{Severity: findings.High, Title: "b"}})
+	m = apply(m, eventMsg{Kind: scan.EventFinding, Finding: findings.Finding{Severity: findings.Low, Title: "c"}})
+
+	if m.severityCounts[findings.High] != 2 {
+		t.Errorf("High count = %d, want 2", m.severityCounts[findings.High])
+	}
+	if m.severityCounts[findings.Low] != 1 {
+		t.Errorf("Low count = %d, want 1", m.severityCounts[findings.Low])
+	}
+	if !strings.Contains(m.View(), "high=2") || !strings.Contains(m.View(), "low=1") {
+		t.Errorf("View() = %q, want it to show the severity counts", m.View())
+	}
+	for _, title := range []string{"a", "b", "c"} {
+		if !strings.Contains(m.View(), title) {
+			t.Errorf("View() = %q, want it to list finding %q", m.View(), title)
+		}
+	}
+}
+
+func TestRecentFindingsIsCapped(t *testing.T) {
+	m := NewModel("srv", "1.0.0", nil)
+	for i := range maxRecentFindings + 5 {
+		m = apply(m, eventMsg{Kind: scan.EventFinding, Finding: findings.Finding{Title: fmt.Sprintf("finding-%d", i)}})
+	}
+
+	if len(m.recentFindings) != maxRecentFindings {
+		t.Fatalf("len(recentFindings) = %d, want %d", len(m.recentFindings), maxRecentFindings)
+	}
+	// The oldest findings should have been dropped, keeping the most
+	// recent maxRecentFindings.
+	if m.recentFindings[0].Title != "finding-5" {
+		t.Errorf("recentFindings[0] = %q, want %q (the oldest surviving one)", m.recentFindings[0].Title, "finding-5")
+	}
+	if last := m.recentFindings[len(m.recentFindings)-1]; last.Title != "finding-14" {
+		t.Errorf("last recentFinding = %q, want %q", last.Title, "finding-14")
 	}
 }

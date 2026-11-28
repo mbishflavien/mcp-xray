@@ -8,6 +8,9 @@
 package dashboard
 
 import (
+	"fmt"
+	"strings"
+
 	"github.com/mbishflavien/mcp-xray/findings"
 	"github.com/mbishflavien/mcp-xray/scan"
 
@@ -26,6 +29,9 @@ type Model struct {
 	currentProbe string
 	currentTool  string
 
+	severityCounts [5]int // indexed by findings.Severity
+	recentFindings []findings.Finding
+
 	finished      bool
 	finalFindings []findings.Finding
 	finalErr      error
@@ -36,6 +42,13 @@ type Model struct {
 func NewModel(serverName, serverVersion string, events <-chan scan.Event) Model {
 	return Model{serverName: serverName, serverVersion: serverVersion, events: events}
 }
+
+// maxRecentFindings caps how many Findings View shows at once. A scan
+// against a schema with many fields (schema-fuzz's own maxSchemaFields
+// bound is 200) could otherwise produce more Findings than any terminal
+// has room to show meaningfully; keeping only the most recent ones is a
+// deliberate, simple choice over adding a scrolling component this early.
+const maxRecentFindings = 10
 
 // eventMsg wraps one scan.Event as a tea.Msg.
 type eventMsg scan.Event
@@ -82,6 +95,12 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.currentTool = msg.Tool
 		case scan.EventProbeFinished:
 			m.currentTool = ""
+		case scan.EventFinding:
+			m.severityCounts[msg.Finding.Severity]++
+			m.recentFindings = append(m.recentFindings, msg.Finding)
+			if len(m.recentFindings) > maxRecentFindings {
+				m.recentFindings = m.recentFindings[len(m.recentFindings)-maxRecentFindings:]
+			}
 		}
 		return m, waitForEvent(m.events)
 	case channelClosedMsg:
@@ -92,14 +111,27 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 func (m Model) View() string {
-	if m.finished {
-		return "scan complete\n"
+	var b strings.Builder
+
+	switch {
+	case m.finished:
+		b.WriteString("scan complete\n")
+	case m.currentProbe == "":
+		b.WriteString("scanning...\n")
+	case m.currentTool != "":
+		fmt.Fprintf(&b, "running: %s on %s\n", m.currentProbe, m.currentTool)
+	default:
+		fmt.Fprintf(&b, "running: %s\n", m.currentProbe)
 	}
-	if m.currentProbe == "" {
-		return "scanning...\n"
+
+	fmt.Fprintf(&b, "findings: critical=%d high=%d medium=%d low=%d info=%d\n",
+		m.severityCounts[findings.Critical], m.severityCounts[findings.High],
+		m.severityCounts[findings.Medium], m.severityCounts[findings.Low],
+		m.severityCounts[findings.Info])
+
+	for _, f := range m.recentFindings {
+		fmt.Fprintf(&b, "  [%s] %s: %s\n", f.Severity, f.Target, f.Title)
 	}
-	if m.currentTool != "" {
-		return "running: " + m.currentProbe + " on " + m.currentTool + "\n"
-	}
-	return "running: " + m.currentProbe + "\n"
+
+	return b.String()
 }
