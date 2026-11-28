@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/mbishflavien/mcp-xray/findings"
+	"github.com/mbishflavien/mcp-xray/report"
 	"github.com/mbishflavien/mcp-xray/scan"
 
 	tea "github.com/charmbracelet/bubbletea"
@@ -183,18 +184,30 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 func (m Model) View() string {
 	var b strings.Builder
 
-	fmt.Fprintf(&b, "%s\n\n", headerStyle.Render(fmt.Sprintf("mcp-xray: %s %s", m.serverName, m.serverVersion)))
+	// ServerName/ServerVersion, the running tool's name, and every
+	// rendered Finding field all ultimately come from the server being
+	// scanned - which this tool's whole threat model assumes may be
+	// malicious - so every one of them is sanitized the same way
+	// report.Text()'s writer already sanitizes them for a static report,
+	// before any of it reaches lipgloss. A live, constantly-redrawing
+	// view is if anything a more direct target for a terminal-escape
+	// injection than a one-shot report.
+	serverName := report.SanitizeForTerminal(m.serverName)
+	serverVersion := report.SanitizeForTerminal(m.serverVersion)
+	currentTool := report.SanitizeForTerminal(m.currentTool)
+
+	fmt.Fprintf(&b, "%s\n\n", headerStyle.Render(fmt.Sprintf("mcp-xray: %s %s", serverName, serverVersion)))
 
 	switch {
 	case m.finished:
 		fmt.Fprintf(&b, "✓ scan complete (%s): %d finding(s)\n", m.elapsed.Round(time.Second), len(m.finalFindings))
 		if m.finalErr != nil {
-			fmt.Fprintf(&b, "probe error: %v\n", m.finalErr)
+			fmt.Fprintf(&b, "probe error: %s\n", report.SanitizeForTerminal(m.finalErr.Error()))
 		}
 	case m.currentProbe == "":
 		fmt.Fprintf(&b, "%s scanning... (%s)\n", m.spin.View(), m.elapsed.Round(time.Second))
-	case m.currentTool != "":
-		fmt.Fprintf(&b, "%s running: %s on %s (%s)\n", m.spin.View(), m.currentProbe, m.currentTool, m.elapsed.Round(time.Second))
+	case currentTool != "":
+		fmt.Fprintf(&b, "%s running: %s on %s (%s)\n", m.spin.View(), m.currentProbe, currentTool, m.elapsed.Round(time.Second))
 	default:
 		fmt.Fprintf(&b, "%s running: %s (%s)\n", m.spin.View(), m.currentProbe, m.elapsed.Round(time.Second))
 	}
@@ -205,7 +218,9 @@ func (m Model) View() string {
 		m.severityCounts[findings.Info])
 
 	for _, f := range m.recentFindings {
-		line := fmt.Sprintf("  [%s] %s: %s", f.Severity, f.Target, f.Title)
+		target := report.SanitizeForTerminal(f.Target)
+		title := report.SanitizeForTerminal(f.Title)
+		line := fmt.Sprintf("  [%s] %s: %s", f.Severity, target, title)
 		b.WriteString(severityStyle(f.Severity).Render(line))
 		b.WriteString("\n")
 	}

@@ -241,6 +241,46 @@ func TestUpdateOnTickDoesNothingOnceFinished(t *testing.T) {
 	}
 }
 
+// TestViewSanitizesAttackerControlledFields confirms a control character
+// embedded in the server name, the running tool's name, or a Finding's
+// Target/Title never reaches the rendered view unsanitized - all of
+// these ultimately come from the server being scanned, which this
+// tool's whole threat model assumes may be malicious.
+func TestViewSanitizesAttackerControlledFields(t *testing.T) {
+	evil := "\x1b[31minjected\x07"
+
+	m := NewModel("srv"+evil, "1.0.0"+evil, nil)
+	m = apply(m, eventMsg{Kind: scan.EventProbeStarted, ProbeID: "p"})
+	m = apply(m, eventMsg{Kind: scan.EventToolStarted, ProbeID: "p", Tool: "tool" + evil})
+	m = apply(m, eventMsg{Kind: scan.EventFinding, Finding: findings.Finding{
+		Severity: findings.High,
+		Target:   "target" + evil,
+		Title:    "title" + evil,
+	}})
+
+	if strings.Contains(m.View(), evil) {
+		t.Errorf("View() = %q, want the control characters stripped", m.View())
+	}
+	// The surrounding text should still survive sanitization intact.
+	for _, want := range []string{"srv", "tool", "target", "title"} {
+		if !strings.Contains(m.View(), want) {
+			t.Errorf("View() = %q, want it to still contain %q after sanitizing", m.View(), want)
+		}
+	}
+}
+
+func TestViewSanitizesProbeError(t *testing.T) {
+	m := NewModel("srv", "1.0.0", nil)
+	m = apply(m, eventMsg{Kind: scan.EventScanDone, Err: errors.New("boom\x1b[31m!")})
+
+	if strings.Contains(m.View(), "\x1b") {
+		t.Errorf("View() = %q, want the probe error's control characters stripped", m.View())
+	}
+	if !strings.Contains(m.View(), "boom") {
+		t.Errorf("View() = %q, want the probe error's text to survive sanitization", m.View())
+	}
+}
+
 func TestUpdateIgnoresOtherEventKinds(t *testing.T) {
 	m := NewModel("srv", "1.0.0", nil)
 	updated, _ := m.Update(eventMsg{Kind: scan.EventProbeStarted, ProbeID: "p"})
