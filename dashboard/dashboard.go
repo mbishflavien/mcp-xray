@@ -80,6 +80,14 @@ func (m Model) Init() tea.Cmd {
 
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
+	case tea.KeyMsg:
+		switch msg.String() {
+		case "q", "ctrl+c":
+			// Quitting is always allowed, not just once finished - the
+			// operator can back out of a slow or hung scan at any time.
+			return m, tea.Quit
+		}
+		return m, nil
 	case eventMsg:
 		switch msg.Kind {
 		case scan.EventScanDone:

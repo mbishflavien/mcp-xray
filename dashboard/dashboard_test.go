@@ -115,6 +115,34 @@ func TestUpdateDoesNotReissueWaitForEventOnceFinished(t *testing.T) {
 	}
 }
 
+func TestUpdateQuitsOnQ(t *testing.T) {
+	m := NewModel("srv", "1.0.0", nil)
+	_, cmd := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("q")})
+	if cmd == nil {
+		t.Fatal("Update() on 'q' returned a nil cmd, want tea.Quit")
+	}
+}
+
+func TestUpdateQuitsOnCtrlC(t *testing.T) {
+	m := NewModel("srv", "1.0.0", nil)
+	_, cmd := m.Update(tea.KeyMsg{Type: tea.KeyCtrlC})
+	if cmd == nil {
+		t.Fatal("Update() on ctrl+c returned a nil cmd, want tea.Quit")
+	}
+}
+
+func TestUpdateQuitAllowedEvenWhileRunning(t *testing.T) {
+	m := NewModel("srv", "1.0.0", nil)
+	m = apply(m, eventMsg{Kind: scan.EventProbeStarted, ProbeID: "slow-probe"})
+	if m.finished {
+		t.Fatal("test setup: model should not be finished yet")
+	}
+	_, cmd := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("q")})
+	if cmd == nil {
+		t.Error("Update() on 'q' while a scan is still running: want tea.Quit, got nil cmd")
+	}
+}
+
 func TestUpdateIgnoresOtherEventKinds(t *testing.T) {
 	m := NewModel("srv", "1.0.0", nil)
 	updated, _ := m.Update(eventMsg{Kind: scan.EventProbeStarted, ProbeID: "p"})
