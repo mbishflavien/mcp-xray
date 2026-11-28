@@ -45,6 +45,22 @@ func TestUpdateOnScanDoneMarksFinished(t *testing.T) {
 	if !strings.Contains(m.View(), "complete") {
 		t.Errorf("View() = %q, want it to indicate the scan is complete", m.View())
 	}
+	if !strings.Contains(m.View(), "boom") {
+		t.Errorf("View() = %q, want it to surface the probe error", m.View())
+	}
+}
+
+func TestFinishedViewShowsFindingCountWithNoError(t *testing.T) {
+	m := NewModel("srv", "1.0.0", nil)
+	m = apply(m, eventMsg{Kind: scan.EventScanDone, Findings: []findings.Finding{{Title: "a"}, {Title: "b"}}})
+
+	view := m.View()
+	if !strings.Contains(view, "2 finding") {
+		t.Errorf("View() = %q, want it to show the total finding count", view)
+	}
+	if strings.Contains(view, "probe error") {
+		t.Errorf("View() = %q, want no error line when EventScanDone.Err is nil", view)
+	}
 }
 
 func TestUpdateOnChannelClosedMarksFinished(t *testing.T) {

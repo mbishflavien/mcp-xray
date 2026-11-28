@@ -115,7 +115,10 @@ func (m Model) View() string {
 
 	switch {
 	case m.finished:
-		b.WriteString("scan complete\n")
+		fmt.Fprintf(&b, "scan complete: %d finding(s)\n", len(m.finalFindings))
+		if m.finalErr != nil {
+			fmt.Fprintf(&b, "probe error: %v\n", m.finalErr)
+		}
 	case m.currentProbe == "":
 		b.WriteString("scanning...\n")
 	case m.currentTool != "":
