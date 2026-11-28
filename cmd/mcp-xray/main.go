@@ -12,11 +12,15 @@ import (
 	"time"
 
 	"github.com/mbishflavien/mcp-xray/builtinprobes"
+	"github.com/mbishflavien/mcp-xray/dashboard"
+	"github.com/mbishflavien/mcp-xray/findings"
 	"github.com/mbishflavien/mcp-xray/internal/inspector"
 	"github.com/mbishflavien/mcp-xray/internal/safety"
 	"github.com/mbishflavien/mcp-xray/probe"
 	"github.com/mbishflavien/mcp-xray/report"
 	"github.com/mbishflavien/mcp-xray/scan"
+
+	tea "github.com/charmbracelet/bubbletea"
 )
 
 // repeatableFlag collects every occurrence of a flag that can be given
@@ -153,19 +157,52 @@ func run(args []string) (int, error) {
 	// tool, the same cost profile as auth-bypass/schema-fuzz's own calls,
 	// and (unlike RateLimit) has no connection-freshness concern of its
 	// own to protect.
-	runner := scan.NewRunner([]probe.Probe{
+	probes := []probe.Probe{
 		builtinprobes.RateLimit(),
 		builtinprobes.SchemaFuzz(),
 		builtinprobes.AuthBypass(),
 		builtinprobes.PromptInjection(),
-	}, scan.Options{
-		CallTimeout: *timeout,
-		Policy:      policy,
-	})
+	}
 
-	findingsOut, scanErr := runner.Run(ctx, session, snap)
+	var findingsOut []findings.Finding
+	var scanErr error
+	if *dashboardMode {
+		// The dashboard observes the exact same scan.Runner through
+		// Options.OnEvent instead of report.WriterFor's one-shot Result;
+		// the final (findings, scanErr) pair it hands back feeds the
+		// same --fail-on/stderr logic below as the non-dashboard path,
+		// so the dashboard changes nothing about what's reported, only
+		// how the scan looks while it's running.
+		events := make(chan scan.Event, 256)
+		runner := scan.NewRunner(probes, scan.Options{
+			CallTimeout: *timeout,
+			Policy:      policy,
+			OnEvent:     func(e scan.Event) { events <- e },
+		})
+		go func() {
+			runner.Run(ctx, session, snap)
+			close(events)
+		}()
+
+		finalModel, err := tea.NewProgram(dashboard.NewModel(snap.ServerName, snap.ServerVersion, events)).Run()
+		if err != nil {
+			return 0, fmt.Errorf("dashboard: %w", err)
+		}
+		m := finalModel.(dashboard.Model)
+		findingsOut, scanErr = m.FinalFindings(), m.FinalErr()
+	} else {
+		runner := scan.NewRunner(probes, scan.Options{
+			CallTimeout: *timeout,
+			Policy:      policy,
+		})
+		findingsOut, scanErr = runner.Run(ctx, session, snap)
+	}
 	if scanErr != nil {
 		fmt.Fprintln(os.Stderr, "mcp-xray: probe error:", scanErr)
+	}
+
+	if *dashboardMode {
+		return report.ExitCode(findingsOut, failOnSeverity, failOnSet), nil
 	}
 
 	writer, err := report.WriterFor(outputFormat)

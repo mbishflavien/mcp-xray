@@ -150,6 +150,30 @@ func TestUpdateDoesNotReissueWaitForEventOnceFinished(t *testing.T) {
 	}
 }
 
+func TestFinalFindingsAndErrAreNilBeforeFinished(t *testing.T) {
+	m := NewModel("srv", "1.0.0", nil)
+	if m.FinalFindings() != nil {
+		t.Errorf("FinalFindings() before finished = %v, want nil", m.FinalFindings())
+	}
+	if m.FinalErr() != nil {
+		t.Errorf("FinalErr() before finished = %v, want nil", m.FinalErr())
+	}
+}
+
+func TestFinalFindingsAndErrReflectEventScanDone(t *testing.T) {
+	m := NewModel("srv", "1.0.0", nil)
+	want := []findings.Finding{{Title: "a"}}
+	wantErr := errors.New("boom")
+	m = apply(m, eventMsg{Kind: scan.EventScanDone, Findings: want, Err: wantErr})
+
+	if len(m.FinalFindings()) != 1 || m.FinalFindings()[0].Title != "a" {
+		t.Errorf("FinalFindings() = %v, want %v", m.FinalFindings(), want)
+	}
+	if m.FinalErr() == nil || m.FinalErr().Error() != "boom" {
+		t.Errorf("FinalErr() = %v, want %v", m.FinalErr(), wantErr)
+	}
+}
+
 func TestUpdateQuitsOnQ(t *testing.T) {
 	m := NewModel("srv", "1.0.0", nil)
 	_, cmd := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("q")})

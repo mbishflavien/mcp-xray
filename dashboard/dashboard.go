@@ -181,6 +181,15 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
+// FinalFindings returns every Finding the scan produced, once the model
+// has finished (see EventScanDone). Before then, it returns nil - a
+// caller should only read this after the Bubble Tea program has quit.
+func (m Model) FinalFindings() []findings.Finding { return m.finalFindings }
+
+// FinalErr returns the scan's joined probe error (nil if every probe
+// succeeded), once the model has finished. Before then, it returns nil.
+func (m Model) FinalErr() error { return m.finalErr }
+
 func (m Model) View() string {
 	var b strings.Builder
 
