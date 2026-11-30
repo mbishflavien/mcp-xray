@@ -110,6 +110,29 @@ func TestJSONWriterRoundTrips(t *testing.T) {
 	}
 }
 
+func TestJSONWriterOmitsToolVersionWhenEmpty(t *testing.T) {
+	var buf bytes.Buffer
+	if err := JSON().Write(&buf, sampleResult()); err != nil {
+		t.Fatalf("Write() error: %v", err)
+	}
+	if strings.Contains(buf.String(), "toolVersion") {
+		t.Errorf("expected toolVersion to be omitted when empty, got:\n%s", buf.String())
+	}
+}
+
+func TestJSONWriterIncludesToolVersionWhenSet(t *testing.T) {
+	result := sampleResult()
+	result.ToolVersion = "1.2.3"
+
+	var buf bytes.Buffer
+	if err := JSON().Write(&buf, result); err != nil {
+		t.Fatalf("Write() error: %v", err)
+	}
+	if !strings.Contains(buf.String(), `"toolVersion": "1.2.3"`) {
+		t.Errorf("expected toolVersion to be included, got:\n%s", buf.String())
+	}
+}
+
 func TestSARIFWriterIsValidAndLevelsMap(t *testing.T) {
 	result := sampleResult()
 	result.Findings = append(result.Findings,

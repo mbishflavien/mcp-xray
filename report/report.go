@@ -15,6 +15,13 @@ type Result struct {
 	ServerName    string             `json:"serverName"`
 	ServerVersion string             `json:"serverVersion"`
 	Findings      []findings.Finding `json:"findings"`
+	// ToolVersion is mcp-xray's own version (not the scanned server's -
+	// see ServerVersion for that), the way a SARIF-consuming CI system
+	// expects to know which version of the tool that ran produced a
+	// given result. Only SARIF() currently uses it (as
+	// sarifDriver.Version); Text() has no equivalent field to put it in,
+	// and JSON() just carries it through like any other field.
+	ToolVersion string `json:"toolVersion,omitempty"`
 }
 
 // Writer renders a Result to w in some format.
