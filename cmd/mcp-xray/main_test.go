@@ -142,6 +142,37 @@ func TestRunConnectsOverHTTP(t *testing.T) {
 	}
 }
 
+// TestRunVersionWorksAloneWithNoCommand confirms -version doesn't
+// require the usual "-- <command>" (or -url) that every other
+// invocation needs.
+func TestRunVersionWorksAloneWithNoCommand(t *testing.T) {
+	restore := captureStdout(t)
+	code, err := run([]string{"-version"})
+	output := restore()
+
+	if err != nil {
+		t.Fatalf("run() error: %v", err)
+	}
+	if code != 0 {
+		t.Errorf("run() exit code = %d, want 0", code)
+	}
+	if !strings.Contains(output, version) {
+		t.Errorf("output = %q, want it to contain the version %q", output, version)
+	}
+}
+
+// TestRunVersionStopsScanningAtDoubleDash confirms a literal -version
+// passed to the *target* server (after --) is never misread as
+// mcp-xray's own flag: "some-server" isn't a real command, so this
+// must fail trying to start it, not succeed with a version print
+// (code 0, nil error) the way a misread -version would.
+func TestRunVersionStopsScanningAtDoubleDash(t *testing.T) {
+	code, err := run([]string{"--", "some-server", "-version"})
+	if err == nil && code == 0 {
+		t.Fatal("run() treated -version (after --, meant for the target) as its own flag")
+	}
+}
+
 func TestRunRejectsDashboardWithNonDefaultFormat(t *testing.T) {
 	_, err := run([]string{"-dashboard", "-format", "json", "--", "echo", "hi"})
 	if err == nil {

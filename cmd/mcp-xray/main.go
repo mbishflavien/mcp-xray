@@ -23,6 +23,11 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 )
 
+// version is mcp-xray's own version - not the version of whatever
+// server it's scanning (that's probe.Snapshot.ServerVersion). It feeds
+// -version and report.Result.ToolVersion (SARIF's driver.version).
+const version = "0.1.0"
+
 // repeatableFlag collects every occurrence of a flag that can be given
 // more than once, such as -allow-tool or -header.
 type repeatableFlag []string
@@ -47,7 +52,24 @@ func main() {
 // usage/setup failure (bad flags, can't connect, etc.), which main()
 // reports and always exits 1 for.
 func run(args []string) (int, error) {
+	// -version must work completely on its own - "mcp-xray -version",
+	// no "-- <command>" required - so it's handled before the "--"
+	// split below, which otherwise makes that mandatory. Scanning stops
+	// at "--" so a server given a literal -version argument of its own
+	// (mcp-xray -- some-server -version) is never misread as mcp-xray's
+	// own flag.
+	for _, a := range args {
+		if a == "--" {
+			break
+		}
+		if a == "-version" || a == "--version" {
+			fmt.Fprintf(os.Stdout, "mcp-xray %s\n", version)
+			return 0, nil
+		}
+	}
+
 	fs := flag.NewFlagSet("mcp-xray", flag.ContinueOnError)
+	fs.Bool("version", false, "print mcp-xray's version and exit")
 	format := fs.String("format", "text", "report format: text, json, or sarif")
 	failOn := fs.String("fail-on", "none", "exit with status 1 if a finding at or above this severity exists (none, info, low, medium, high, critical)")
 	timeout := fs.Duration("timeout", 5*time.Second, "per-call timeout for each probe request")
