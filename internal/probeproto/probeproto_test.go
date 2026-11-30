@@ -3,6 +3,7 @@ package probeproto
 import (
 	"bytes"
 	"encoding/json"
+	"strings"
 	"testing"
 )
 
@@ -38,5 +39,61 @@ func TestRunMutationGeneratorHappyPath(t *testing.T) {
 	}
 	if len(resp.Mutations) != 1 || resp.Mutations[0].ID != "m1" {
 		t.Errorf("resp.Mutations = %v, want one mutation with ID %q", resp.Mutations, "m1")
+	}
+}
+
+func TestRunMutationGeneratorMalformedInput(t *testing.T) {
+	called := false
+	generate := func(string, json.RawMessage) ([]Mutation, string) {
+		called = true
+		return nil, ""
+	}
+
+	var out bytes.Buffer
+	RunMutationGenerator(strings.NewReader("not json"), &out, generate)
+
+	if called {
+		t.Error("generate was called despite malformed input - it should never run on a request that didn't parse")
+	}
+
+	var resp MutationResponse
+	if err := json.Unmarshal(out.Bytes(), &resp); err != nil {
+		t.Fatalf("unmarshal response: %v (raw: %s)", err, out.String())
+	}
+	if resp.Error == "" {
+		t.Error("resp.Error is empty, want an error describing the malformed input")
+	}
+	if !strings.Contains(resp.Error, "parse input") {
+		t.Errorf("resp.Error = %q, want it to mention parsing the input", resp.Error)
+	}
+}
+
+// failingReader always returns an error, simulating a broken stdin.
+type failingReader struct{}
+
+func (failingReader) Read([]byte) (int, error) {
+	return 0, bytes.ErrTooLarge
+}
+
+func TestRunMutationGeneratorReadError(t *testing.T) {
+	called := false
+	generate := func(string, json.RawMessage) ([]Mutation, string) {
+		called = true
+		return nil, ""
+	}
+
+	var out bytes.Buffer
+	RunMutationGenerator(failingReader{}, &out, generate)
+
+	if called {
+		t.Error("generate was called despite a failed stdin read")
+	}
+
+	var resp MutationResponse
+	if err := json.Unmarshal(out.Bytes(), &resp); err != nil {
+		t.Fatalf("unmarshal response: %v (raw: %s)", err, out.String())
+	}
+	if !strings.Contains(resp.Error, "read stdin") {
+		t.Errorf("resp.Error = %q, want it to mention the stdin read failure", resp.Error)
 	}
 }
