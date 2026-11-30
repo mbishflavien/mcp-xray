@@ -162,6 +162,18 @@ passing reliably in ~20s. A full scan's findings were confirmed
 byte-for-byte identical before and after (a pure performance change
 should never alter behavior).
 
+### The default destructive-keyword list
+
+`internal/safety.DefaultKeywords` (the names `KeywordPolicy` blocks by
+default - see `--allow-tool` above) covered data destruction (delete,
+drop, destroy, remove, purge, truncate, wipe, erase, format) but missed
+process and access destruction, which are just as one-way: a tool named
+`kill_session`, `shutdown_server`, `revoke_token`, `disable_feature`, or
+`reset_password` would have gone through with no gate at all. Widened to
+cover both. Widening a default-deny list like this is strictly safer,
+never less safe - a tool blocked by mistake is still reachable per-tool
+via `--allow-tool`.
+
 ### The HTTP transport
 
 `internal/inspector.ConnectHTTP` connects over the MCP Streamable HTTP
