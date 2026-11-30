@@ -18,6 +18,9 @@ func TestKeywordPolicyAllow(t *testing.T) {
 		{"destroy is blocked", "destroy_instance", false},
 		{"purge is blocked", "purge_cache", false},
 		{"a word that merely contains the keyword is still blocked", "undelete_backup", false},
+		{"kill is blocked", "kill_session", false},
+		{"terminate is blocked", "terminate_instance", false},
+		{"shutdown is blocked", "shutdown_server", false},
 	}
 
 	policy := NewKeywordPolicy()

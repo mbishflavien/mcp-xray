@@ -11,10 +11,18 @@ import (
 )
 
 // DefaultKeywords are the tool-name substrings KeywordPolicy blocks by
-// default, matched case-insensitively.
+// default, matched case-insensitively. Widening this list is strictly
+// safer, never less safe: a tool blocked by mistake is still reachable
+// via --allow-tool, but a genuinely destructive tool missed by every
+// keyword here would be called with no gate at all.
 var DefaultKeywords = []string{
+	// Data destruction.
 	"delete", "drop", "destroy", "remove", "purge",
 	"truncate", "wipe", "erase", "format",
+	// Process destruction - just as irreversible as data loss, but
+	// naming the process being destroyed rather than data
+	// (kill_session, terminate_instance, shutdown_server).
+	"kill", "terminate", "shutdown",
 }
 
 // KeywordPolicy blocks a tool when its name contains one of Keywords,
