@@ -21,6 +21,9 @@ func TestKeywordPolicyAllow(t *testing.T) {
 		{"kill is blocked", "kill_session", false},
 		{"terminate is blocked", "terminate_instance", false},
 		{"shutdown is blocked", "shutdown_server", false},
+		{"revoke is blocked", "revoke_token", false},
+		{"disable is blocked", "disable_feature", false},
+		{"reset is blocked", "reset_password", false},
 	}
 
 	policy := NewKeywordPolicy()

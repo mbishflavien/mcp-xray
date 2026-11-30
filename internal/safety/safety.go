@@ -23,6 +23,10 @@ var DefaultKeywords = []string{
 	// naming the process being destroyed rather than data
 	// (kill_session, terminate_instance, shutdown_server).
 	"kill", "terminate", "shutdown",
+	// Access/configuration destruction - revoking a credential, turning
+	// a feature off, or resetting state are all one-way in the same
+	// sense: whatever was there before is gone.
+	"revoke", "disable", "reset",
 }
 
 // KeywordPolicy blocks a tool when its name contains one of Keywords,
