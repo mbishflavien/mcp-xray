@@ -31,13 +31,14 @@ const memoryLimitPages = 256
 // compilationCache holds compiled WASI modules, shared across every Run
 // call for the lifetime of the process. It caches only compiled bytecode,
 // never instance state (memory, globals) - every call still gets its own
-// fresh Runtime and a fresh InstantiateWithConfig, so this changes
-// nothing about isolation between calls, only how often the same bytes
-// get recompiled. There's no cache-poisoning concern either: the only
-// bytes ever passed to Run are mcp-xray's own //go:embed'd probe
-// binaries, never anything derived from the server being scanned. Never
-// explicitly closed - mcp-xray is a one-shot CLI, so the cache's
-// lifetime is just the process's.
+// fresh Runtime and a fresh module instance (see the explicit
+// CompileModule/InstantiateModule split in Run, and why it matters), so
+// this changes nothing about isolation between calls, only how often the
+// same bytes get recompiled. There's no cache-poisoning concern either:
+// the only bytes ever passed to Run are mcp-xray's own //go:embed'd
+// probe binaries, never anything derived from the server being
+// scanned. Never explicitly closed - mcp-xray is a one-shot CLI, so the
+// cache's lifetime is just the process's.
 var (
 	compilationCacheOnce sync.Once
 	compilationCache     wazero.CompilationCache
@@ -51,10 +52,12 @@ func sharedCompilationCache() wazero.CompilationCache {
 }
 
 // Run instantiates the given WASI module, feeds it input on stdin, and
-// returns whatever it wrote to stdout. Each call gets a fresh runtime, so
-// probes cannot share state between runs. If the module hasn't finished
-// within timeout, it is forcibly closed and Run returns an error instead
-// of blocking forever.
+// returns whatever it wrote to stdout. Each call gets a fresh runtime
+// and module instance, so probes cannot share state between runs - only
+// the one-time cost of compiling wasmBinary's bytecode is shared, via
+// sharedCompilationCache. If the module hasn't finished within timeout,
+// it is forcibly closed and Run returns an error instead of blocking
+// forever.
 func Run(ctx context.Context, wasmBinary []byte, input []byte, timeout time.Duration) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
