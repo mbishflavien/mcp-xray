@@ -66,12 +66,26 @@ func Run(ctx context.Context, wasmBinary []byte, input []byte, timeout time.Dura
 		// otherwise cooperative, not preemptive. See wazero's own doc on
 		// WithCloseOnContextDone for why this matters for untrusted Wasm.
 		WithCloseOnContextDone(true).
-		WithMemoryLimitPages(memoryLimitPages)
+		WithMemoryLimitPages(memoryLimitPages).
+		WithCompilationCache(sharedCompilationCache())
 	runtime := wazero.NewRuntimeWithConfig(ctx, runtimeConfig)
 	defer runtime.Close(ctx)
 
 	if _, err := wasi_snapshot_preview1.Instantiate(ctx, runtime); err != nil {
 		return nil, fmt.Errorf("instantiate WASI: %w", err)
+	}
+
+	// Compiling and instantiating separately (rather than the one-step
+	// InstantiateWithConfig) matters here: InstantiateWithConfig compiles
+	// implicitly and marks the result closeWithModule=true, which deletes
+	// it from the engine (and so from sharedCompilationCache) as soon as
+	// this call's runtime closes - silently defeating the whole point of
+	// sharing a cache across calls. Compiling explicitly leaves the
+	// cached entry alone; only this call's own Runtime/module instance
+	// goes away.
+	compiled, err := runtime.CompileModule(ctx, wasmBinary)
+	if err != nil {
+		return nil, fmt.Errorf("compile probe: %w", err)
 	}
 
 	var stdout, stderr bytes.Buffer
@@ -82,7 +96,7 @@ func Run(ctx context.Context, wasmBinary []byte, input []byte, timeout time.Dura
 		// No WithFS, no WithEnv, no network import: the module has no
 		// filesystem, environment, or network access.
 
-	if _, err := runtime.InstantiateWithConfig(ctx, wasmBinary, config); err != nil {
+	if _, err := runtime.InstantiateModule(ctx, compiled, config); err != nil {
 		return nil, fmt.Errorf("run probe: %w (stderr: %s)", err, stderr.String())
 	}
 	return stdout.Bytes(), nil
