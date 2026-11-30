@@ -5,8 +5,6 @@
 package main
 
 import (
-	"encoding/json"
-	"io"
 	"os"
 
 	"github.com/mbishflavien/mcp-xray/internal/probeproto"
@@ -14,23 +12,5 @@ import (
 )
 
 func main() {
-	in, err := io.ReadAll(os.Stdin)
-	if err != nil {
-		writeOutput(probeproto.MutationResponse{Error: "read stdin: " + err.Error()})
-		return
-	}
-
-	var input probeproto.MutationRequest
-	if err := json.Unmarshal(in, &input); err != nil {
-		writeOutput(probeproto.MutationResponse{Error: "parse input: " + err.Error()})
-		return
-	}
-
-	mutations, errMsg := schemafuzz.Generate(input.ToolName, input.Schema)
-	writeOutput(probeproto.MutationResponse{Mutations: mutations, Error: errMsg})
-}
-
-func writeOutput(out probeproto.MutationResponse) {
-	enc := json.NewEncoder(os.Stdout)
-	_ = enc.Encode(out)
+	probeproto.RunMutationGenerator(os.Stdin, os.Stdout, schemafuzz.Generate)
 }
