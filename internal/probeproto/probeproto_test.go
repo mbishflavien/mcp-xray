@@ -97,3 +97,28 @@ func TestRunMutationGeneratorReadError(t *testing.T) {
 		t.Errorf("resp.Error = %q, want it to mention the stdin read failure", resp.Error)
 	}
 }
+
+func TestRunMutationGeneratorPropagatesGenerateError(t *testing.T) {
+	generate := func(string, json.RawMessage) ([]Mutation, string) {
+		return nil, "schema has too many fields"
+	}
+
+	req, err := json.Marshal(MutationRequest{ToolName: "t", Schema: json.RawMessage(`{}`)})
+	if err != nil {
+		t.Fatalf("marshal request: %v", err)
+	}
+
+	var out bytes.Buffer
+	RunMutationGenerator(bytes.NewReader(req), &out, generate)
+
+	var resp MutationResponse
+	if err := json.Unmarshal(out.Bytes(), &resp); err != nil {
+		t.Fatalf("unmarshal response: %v (raw: %s)", err, out.String())
+	}
+	if resp.Error != "schema has too many fields" {
+		t.Errorf("resp.Error = %q, want %q", resp.Error, "schema has too many fields")
+	}
+	if len(resp.Mutations) != 0 {
+		t.Errorf("resp.Mutations = %v, want none alongside an error", resp.Mutations)
+	}
+}
