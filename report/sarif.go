@@ -99,7 +99,7 @@ func (sarifWriter) Write(w io.Writer, r Result) error {
 		Schema:  "https://raw.githubusercontent.com/oasis-tcs/sarif-spec/master/Schemata/sarif-schema-2.1.0.json",
 		Version: "2.1.0",
 		Runs: []sarifRun{{
-			Tool:    sarifTool{Driver: sarifDriver{Name: "mcp-xray"}},
+			Tool:    sarifTool{Driver: sarifDriver{Name: "mcp-xray", Version: r.ToolVersion}},
 			Results: results,
 		}},
 	}

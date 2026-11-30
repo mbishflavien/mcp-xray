@@ -133,6 +133,43 @@ func TestJSONWriterIncludesToolVersionWhenSet(t *testing.T) {
 	}
 }
 
+func TestSARIFWriterIncludesToolVersion(t *testing.T) {
+	result := sampleResult()
+	result.ToolVersion = "1.2.3"
+
+	var buf bytes.Buffer
+	if err := SARIF().Write(&buf, result); err != nil {
+		t.Fatalf("Write() error: %v", err)
+	}
+
+	var doc map[string]any
+	if err := json.Unmarshal(buf.Bytes(), &doc); err != nil {
+		t.Fatalf("SARIF output is not valid JSON: %v\n%s", err, buf.String())
+	}
+	runs := doc["runs"].([]any)
+	driver := runs[0].(map[string]any)["tool"].(map[string]any)["driver"].(map[string]any)
+	if driver["version"] != "1.2.3" {
+		t.Errorf("driver.version = %v, want %q", driver["version"], "1.2.3")
+	}
+}
+
+func TestSARIFWriterOmitsToolVersionWhenEmpty(t *testing.T) {
+	var buf bytes.Buffer
+	if err := SARIF().Write(&buf, sampleResult()); err != nil {
+		t.Fatalf("Write() error: %v", err)
+	}
+
+	var doc map[string]any
+	if err := json.Unmarshal(buf.Bytes(), &doc); err != nil {
+		t.Fatalf("SARIF output is not valid JSON: %v\n%s", err, buf.String())
+	}
+	runs := doc["runs"].([]any)
+	driver := runs[0].(map[string]any)["tool"].(map[string]any)["driver"].(map[string]any)
+	if _, ok := driver["version"]; ok {
+		t.Errorf("driver.version = %v, want it omitted entirely when ToolVersion is empty", driver["version"])
+	}
+}
+
 func TestSARIFWriterIsValidAndLevelsMap(t *testing.T) {
 	result := sampleResult()
 	result.Findings = append(result.Findings,
