@@ -235,6 +235,7 @@ func run(args []string) (int, error) {
 		ServerName:    snap.ServerName,
 		ServerVersion: snap.ServerVersion,
 		Findings:      findingsOut,
+		ToolVersion:   version,
 	}); err != nil {
 		return 0, fmt.Errorf("write report: %w", err)
 	}

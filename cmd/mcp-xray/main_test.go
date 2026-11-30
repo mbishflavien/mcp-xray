@@ -142,6 +142,31 @@ func TestRunConnectsOverHTTP(t *testing.T) {
 	}
 }
 
+// TestRunSARIFIncludesToolVersion confirms a real -format sarif run
+// carries mcp-xray's own version through to the report, not just the
+// -version flag's own standalone print.
+func TestRunSARIFIncludesToolVersion(t *testing.T) {
+	mcpServer := mcp.NewServer(&mcp.Implementation{Name: "e2e-test-server", Version: "1.0.0"}, nil)
+	mcp.AddTool(mcpServer, &mcp.Tool{Name: "greet", Description: "say hi"},
+		func(_ context.Context, _ *mcp.CallToolRequest, args e2eGreetArgs) (*mcp.CallToolResult, any, error) {
+			return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: "Hi " + args.Name}}}, nil, nil
+		})
+	handler := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return mcpServer }, nil)
+	srv := httptest.NewServer(handler)
+	defer srv.Close()
+
+	restore := captureStdout(t)
+	_, err := run([]string{"-timeout", "5s", "-format", "sarif", "-url", srv.URL, "--"})
+	output := restore()
+
+	if err != nil {
+		t.Fatalf("run() error: %v", err)
+	}
+	if !strings.Contains(output, `"version": "`+version+`"`) {
+		t.Errorf("output = %q, want driver.version to be %q", output, version)
+	}
+}
+
 // TestRunVersionWorksAloneWithNoCommand confirms -version doesn't
 // require the usual "-- <command>" (or -url) that every other
 // invocation needs.
