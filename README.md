@@ -127,8 +127,40 @@ this was verified with a standalone runner built from the public API
 `cmd/example-server` binary, confirming the four findings above with no
 other probe's crash in the way.
 
-Still missing: caching the compiled WASI module across probe runs (every
-sandboxed call currently recompiles it, which is correct but slow).
+### WASI compilation caching
+
+`internal/sandbox.Run` used to recompile the given `.wasm` binary from
+scratch on every single call - correct, but slow, and the documented
+cause of the memory-pressure test flakiness this project's own "Getting
+started" section used to warn about. Fixed with
+`wazero.CompilationCache` (`wazero.NewCompilationCache()`), shared across
+every call for the process's lifetime via `RuntimeConfig.WithCompilationCache`.
+It caches only compiled bytecode, never instance state (memory,
+globals), so `Run`'s existing per-call isolation - a fresh `Runtime` and
+a fresh instantiation every time, no state shared between calls - is
+completely unaffected; the only `.wasm` bytes ever passed to `Run` are
+mcp-xray's own `//go:embed`ded binaries, never anything derived from the
+server being scanned, so there's no cache-poisoning surface either.
+
+Getting this right took one real correction: the obvious one-line change
+(adding `.WithCompilationCache(...)` to the existing `InstantiateWithConfig`
+call) measured as *no improvement at all*. Instrumenting the actual cost
+breakdown showed why - `InstantiateWithConfig` compiles implicitly and
+marks the result `closeWithModule=true`, which deletes the compiled
+module from the engine (and so from the shared cache) the moment that
+call's `Runtime` closes, erasing what it had just cached before any
+later call could ever reuse it. Compiling explicitly
+(`runtime.CompileModule`) and instantiating that result separately
+(`runtime.InstantiateModule`) avoids this: that flag never gets set, so
+a call's own `Runtime`/module instance still goes away on `Close`, but
+the cached compiled module does not.
+
+Measured, not assumed: `go test ./internal/probes/...` - the exact
+suite the memory-pressure warning below is about - went from timing out
+after 121s (under the same memory pressure that warning describes) to
+passing reliably in ~20s. A full scan's findings were confirmed
+byte-for-byte identical before and after (a pure performance change
+should never alter behavior).
 
 ### The HTTP transport
 
@@ -328,14 +360,17 @@ go build -o bin/example-server ./cmd/example-server   # a minimal MCP server to 
 ./bin/mcp-xray --dashboard -- ./bin/example-server
 ```
 
-`go test ./...` instantiates a fresh WASI runtime per sandboxed call (no
-caching across probe runs yet - see "Still missing" above), and
-`internal/probes`'s own test suite makes dozens of these back to back.
-On a memory-constrained machine this can produce a spurious `module
-closed with context deadline exceeded` - the sandbox's own timeout
-firing because instantiation itself was slow, not a failure in the code
-under test. If you hit that, re-run `internal/probes`'s tests in smaller
-batches (`go test ./internal/probes/ -run TestSchemaFuzz`, then
+`go test ./...` instantiates a fresh WASI runtime per sandboxed call,
+and `internal/probes`'s own test suite makes dozens of these back to
+back - `internal/sandbox`'s shared compilation cache (see "WASI
+compilation caching" above) means only the *first* one pays a real
+compile cost now, not every single one, but on a severely
+memory-constrained machine that first instantiation can still
+occasionally produce a spurious `module closed with context deadline
+exceeded` - the sandbox's own timeout firing because instantiation
+itself was slow, not a failure in the code under test. If you hit that,
+re-run `internal/probes`'s tests in smaller batches
+(`go test ./internal/probes/ -run TestSchemaFuzz`, then
 `-run TestAuthBypass`, and so on) rather than treating it as a real
 failure.
 
