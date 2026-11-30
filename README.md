@@ -414,7 +414,9 @@ cmd/
                      or (--dashboard) -> scan.Runner -> dashboard.Model
   example-server/    minimal real MCP server, used to smoke-test the pipeline
   probes/            WASI probe sources (compiled by scripts/build-probes.sh):
-                     schemafuzz/, authbypass/, and ratelimit/
+                     schemafuzz/, authbypass/, and ratelimit/ - each a
+                     package doc comment and a one-line main wrapping
+                     probeproto.RunMutationGenerator
 
 findings/            public: Finding, Severity
 probe/               public: ToolCaller, Snapshot, Probe/ToolProbe/ServerProbe,
@@ -435,7 +437,11 @@ internal/
                      (inspector.go: stdio via ConnectCommand; http.go:
                      the Streamable HTTP transport via ConnectHTTP)
   safety/            KeywordPolicy, the default destructive-tool-name gate
-  probeproto/        JSON wire types shared between the host and sandboxed probes
+  probeproto/        JSON wire types shared between the host and sandboxed
+                     probes, plus RunMutationGenerator - the
+                     read/unmarshal/call/marshal/write mechanics every
+                     cmd/probes/* main wraps, extracted so it's tested
+                     once instead of duplicated three times untested
   probes/            embeds compiled probe .wasm, runs it through the sandbox,
                      and adapts each into a probe.ToolProbe/ServerProbe
                      (schemafuzz_probe.go, authbypass_probe.go,
@@ -450,5 +456,7 @@ internal/
   probes/promptinjection/ the prompt-injection probe's pattern matcher
                      (plain Go, natively testable, no WASI - nothing in it
                      parses a schema, so there's nothing to sandbox)
-  sandbox/           runs a probe's .wasm as a sandboxed WASI module via wazero
+  sandbox/           runs a probe's .wasm as a sandboxed WASI module via
+                     wazero, sharing one compilation cache across every
+                     call so the same binary is never recompiled twice
 ```
