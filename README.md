@@ -25,8 +25,9 @@ Point it at an MCP server - over stdio, or over HTTP (`--url`) - and it:
   probe can't actually invoke something like `delete_all_records` without an
   explicit `--allow-tool` opt-in.
 - Scores the outcome by severity and reports it as text, JSON, or SARIF
-  (`--format`), with `--fail-on <severity>` for CI gating - or, with
-  `--dashboard`, shows the scan live in a terminal UI instead.
+  (`--format`, with mcp-xray's own version in SARIF's `driver.version`),
+  with `--fail-on <severity>` for CI gating - or, with `--dashboard`,
+  shows the scan live in a terminal UI instead.
 
 ## Status
 
@@ -359,6 +360,7 @@ pass found and fixed several gaps in that:
 go build -o bin/mcp-xray ./cmd/mcp-xray
 go build -o bin/example-server ./cmd/example-server   # a minimal MCP server to try it on
 
+./bin/mcp-xray --version                            # no -- or target needed
 ./bin/mcp-xray -- ./bin/example-server
 ./bin/mcp-xray --format sarif --fail-on high -- ./bin/example-server
 ./bin/mcp-xray --allow-tool delete_all_records -- ./bin/example-server
