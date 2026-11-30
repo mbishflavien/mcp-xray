@@ -10,6 +10,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"sync"
 	"time"
 
 	"github.com/tetratelabs/wazero"
@@ -26,6 +27,28 @@ const DefaultTimeout = 30 * time.Second
 // from an adversarial schema has no legitimate reason to need anywhere
 // near that.
 const memoryLimitPages = 256
+
+// compilationCache holds compiled WASI modules, shared across every Run
+// call for the lifetime of the process. It caches only compiled bytecode,
+// never instance state (memory, globals) - every call still gets its own
+// fresh Runtime and a fresh InstantiateWithConfig, so this changes
+// nothing about isolation between calls, only how often the same bytes
+// get recompiled. There's no cache-poisoning concern either: the only
+// bytes ever passed to Run are mcp-xray's own //go:embed'd probe
+// binaries, never anything derived from the server being scanned. Never
+// explicitly closed - mcp-xray is a one-shot CLI, so the cache's
+// lifetime is just the process's.
+var (
+	compilationCacheOnce sync.Once
+	compilationCache     wazero.CompilationCache
+)
+
+func sharedCompilationCache() wazero.CompilationCache {
+	compilationCacheOnce.Do(func() {
+		compilationCache = wazero.NewCompilationCache()
+	})
+	return compilationCache
+}
 
 // Run instantiates the given WASI module, feeds it input on stdin, and
 // returns whatever it wrote to stdout. Each call gets a fresh runtime, so
