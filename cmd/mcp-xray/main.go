@@ -210,22 +210,47 @@ func run(args []string) (int, error) {
 		// same --fail-on/stderr logic below as the non-dashboard path,
 		// so the dashboard changes nothing about what's reported, only
 		// how the scan looks while it's running.
+		//
+		// The scan runs under its own cancelable ctx so quitting the
+		// dashboard early actually stops it: otherwise the runner
+		// goroutine would carry on calling the target's tools after the
+		// operator asked it to stop - blocked forever on a full events
+		// channel nobody reads anymore, or still mid-scan when the
+		// deferred session.Close pulls the connection out from under it.
+		scanCtx, cancelScan := context.WithCancel(ctx)
+		defer cancelScan()
 		events := make(chan scan.Event, 256)
 		runner := scan.NewRunner(probes, scan.Options{
 			CallTimeout: *timeout,
 			Policy:      policy,
-			OnEvent:     func(e scan.Event) { events <- e },
+			OnEvent: func(e scan.Event) {
+				select {
+				case events <- e:
+				case <-scanCtx.Done():
+				}
+			},
 		})
+		runnerDone := make(chan struct{})
 		go func() {
-			runner.Run(ctx, session, snap)
+			defer close(runnerDone)
+			runner.Run(scanCtx, session, snap)
 			close(events)
 		}()
 
 		finalModel, err := tea.NewProgram(dashboard.NewModel(snap.ServerName, snap.ServerVersion, events)).Run()
 		if err != nil {
+			cancelScan()
+			<-runnerDone
 			return 0, fmt.Errorf("dashboard: %w", err)
 		}
 		m := finalModel.(dashboard.Model)
+		if !m.Finished() {
+			// Quit mid-scan: FinalFindings is empty, not "no findings",
+			// and --fail-on must not be judged on it.
+			cancelScan()
+			<-runnerDone
+			return 0, errScanIncomplete
+		}
 		findingsOut, scanErr = m.FinalFindings(), m.FinalErr()
 	} else {
 		runner := scan.NewRunner(probes, scan.Options{
@@ -239,6 +264,9 @@ func run(args []string) (int, error) {
 	}
 
 	if *dashboardMode {
+		if ctx.Err() != nil {
+			return 0, errScanIncomplete
+		}
 		return report.ExitCode(findingsOut, failOnSeverity, failOnSet), nil
 	}
 

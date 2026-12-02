@@ -62,6 +62,24 @@ func TestUpdateOnScanDoneMarksFinished(t *testing.T) {
 	}
 }
 
+// TestFinishedIsFalseWhenQuitMidScan confirms quitting before the scan
+// ends leaves Finished() false, so main can tell an aborted scan from a
+// completed one with zero findings.
+func TestFinishedIsFalseWhenQuitMidScan(t *testing.T) {
+	m := NewModel("srv", "1.0.0", nil)
+	m = apply(m, eventMsg{Kind: scan.EventProbeStarted, ProbeID: "schema-fuzz"})
+	updated, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("q")})
+	m = updated.(Model)
+	if m.Finished() {
+		t.Error("Finished() = true after quitting mid-scan, want false")
+	}
+
+	m = apply(m, eventMsg{Kind: scan.EventScanDone})
+	if !m.Finished() {
+		t.Error("Finished() = false after EventScanDone, want true")
+	}
+}
+
 func TestFinishedViewShowsFindingCountWithNoError(t *testing.T) {
 	m := NewModel("srv", "1.0.0", nil)
 	m = apply(m, eventMsg{Kind: scan.EventScanDone, Findings: []findings.Finding{{Title: "a"}, {Title: "b"}}})

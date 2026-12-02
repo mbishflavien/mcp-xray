@@ -181,6 +181,12 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
+// Finished reports whether the model saw the scan end (EventScanDone, or
+// the events channel closing). False after the Bubble Tea program quits
+// means the operator quit mid-scan: FinalFindings is then not a complete
+// result, and a caller must not treat it as one.
+func (m Model) Finished() bool { return m.finished }
+
 // FinalFindings returns every Finding the scan produced, once the model
 // has finished (see EventScanDone). Before then, it returns nil - a
 // caller should only read this after the Bubble Tea program has quit.
