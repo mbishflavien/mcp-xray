@@ -175,6 +175,20 @@ cover both. Widening a default-deny list like this is strictly safer,
 never less safe - a tool blocked by mistake is still reachable per-tool
 via `--allow-tool`.
 
+Names aren't the only signal. A tool its own server annotates
+`destructiveHint: true` is blocked too, even with an innocuous name
+(`cleanup_cache`). The MCP spec warns against trusting an untrusted
+server's annotations, but this only ever uses one to *add* a block:
+`destructiveHint: false` never un-blocks a keyword match, and an absent
+hint (whose spec default is also "true") doesn't block on its own, or
+nearly every tool would be.
+
+The gate itself fails closed. With a policy configured, a call naming a
+tool that isn't in the server's advertised list is blocked (the policy
+can't vet what it can't see), and when a server advertises the same name
+more than once, every entry must pass - so a benign-looking duplicate
+listed first can't launder a destructive one through.
+
 ### The HTTP transport
 
 `internal/inspector.ConnectHTTP` connects over the MCP Streamable HTTP
@@ -209,11 +223,25 @@ adversarial at the transport level too:
   error rather than a silent truncation, since truncating a JSON-RPC
   response would just corrupt the message instead of degrading
   gracefully.
-- `-header` values are validated (rejecting a CR/LF byte, which could
-  otherwise inject a second header or split the request) before any
-  connection is attempted, the same "fail fast with a clear error, don't
-  let net/http reject it late and confusingly" approach `--url`'s scheme
-  check takes too.
+- Response headers are capped too (64KiB, `maxResponseHeaderBytes`) -
+  the body cap never sees them, and net/http's client default is 10MiB
+  per response. The body cap is sticky: once crossed, every later read
+  fails without touching the server's stream again.
+- `-header` flags are validated before any connection is attempted: the
+  name must be an RFC 9110 token, the value may contain no control byte
+  but tab (CR/LF is the classic injection pair, but NUL and friends
+  matter to proxies too), headers that control framing or MCP session
+  state (`Host`, `Content-Length`, `Transfer-Encoding`, `Connection`,
+  `Content-Type`, `Accept`, `Mcp-Session-Id`, ...) can't be overridden,
+  and the same header given twice - even differing only in case - is an
+  error rather than whichever one Go's randomized map order picks.
+- Credentials never leak or travel in the clear: no `-header` parse
+  error ever echoes the value, a password in the URL's userinfo is
+  redacted from every error, and `-header` or URL credentials over plain
+  `http://` are refused unless the host is loopback (`localhost` or a
+  loopback IP) - use `https://` or a local tunnel otherwise.
+- `--url` must name a host: `http:///mcp` or `https:` are rejected
+  instead of left to whatever net/http does with an empty one.
 
 **`-insecure-skip-tls-verify` disables TLS certificate verification
 entirely for that scan.** It defaults to `false` - a self-signed
@@ -316,10 +344,47 @@ pass found and fixed several gaps in that:
   malicious server could embed ANSI escape sequences (some terminals
   interpret these as commands) or forge fake report lines via embedded
   newlines. Now sanitized; JSON/SARIF needed no change since
-  `encoding/json` already escapes control characters.
+  `encoding/json` already escapes control characters. Sanitizing covers
+  Unicode's invisible format characters too - bidi overrides and
+  isolates ("Trojan Source", which can make a finding appear to belong
+  to a different tool) and U+2028/U+2029 line separators - and applies
+  to errors printed to stderr, which quote tool names and server error
+  messages just as often as the report does.
+- The sandbox capped a probe's memory, but its stdout and stderr landed
+  in unbounded host-side buffers. stdout is now capped at 64MiB (a
+  runaway writer is killed at the cap, not at the 30s timeout) and
+  stderr, which only feeds error messages, is truncated at 64KiB.
+- An interrupted scan - Ctrl-C, or `q` in the dashboard - exits 1 even
+  if `--fail-on` would have passed the partial findings, so a CI gate
+  can never record a pass for a scan that didn't finish. The partial
+  report is still written. Quitting the dashboard also actually stops
+  the scan now, instead of leaving it calling tools in the background.
+- The prompt-injection probe's `hidden_content` check now also catches
+  bidi overrides and Unicode tag characters (U+E0000-U+E007F, the
+  "ASCII smuggling" trick that spells out an invisible instruction many
+  LLM tokenizers still read).
+- `example-server` is deliberately vulnerable, so its `-http` mode only
+  ever listens on loopback: `-http :8080` means 127.0.0.1:8080, and a
+  non-loopback address is refused.
+- Supply chain: CI's third-party actions are pinned to commit SHAs (a
+  tag can be moved), the checkout token isn't persisted, `govulncheck`
+  is pinned instead of `@latest`, and the vulnerable indirect
+  `golang.org/x/text` was upgraded. The embedded probe `.wasm` files are
+  built with `-trimpath -buildvcs=false`, which made them reproducible
+  (byte-identical on Linux and Windows) and stopped them embedding the
+  builder's home directory; CI rebuilds them and fails if the committed
+  binaries don't match the source.
 - `Snapshot`'s pagination had no cap on page count, so a server
   returning an endless `nextCursor` could grow it (and the scan that
-  follows) without bound. Capped at 10,000 tools/resources/prompts.
+  follows) without bound. Capped at 10,000 tools/resources/prompts, and
+  separately at 1,000 pages per list - the item cap alone never fires
+  for a server that answers every page empty with a fresh cursor.
+- Over stdio nothing bounded the `initialize` handshake or the list
+  requests after it, so a server that simply never answered hung the
+  scan (and the CI job running it) forever. The handshake now has 30s
+  and the whole `Snapshot` 60s; the session itself isn't bound by either.
+- The server's self-reported name and version head every report and
+  every dashboard redraw, so each is cut to 256 bytes.
 - The Go toolchain itself was on go1.26.5, which `govulncheck` showed has
   15 reachable standard-library vulnerabilities (`net/http`,
   `crypto/tls`, `crypto/x509`, `net/url`, `net/textproto`,
@@ -366,9 +431,9 @@ go build -o bin/example-server ./cmd/example-server   # a minimal MCP server to 
 ./bin/mcp-xray --allow-tool delete_all_records -- ./bin/example-server
 
 # or point it at an MCP server over HTTP instead of a stdio command:
-./bin/example-server -http :8080 &
+./bin/example-server -http :8080 &               # loopback only: it's deliberately vulnerable
 ./bin/mcp-xray --url http://localhost:8080 --
-./bin/mcp-xray --url https://example.com/mcp -header "Authorization: Bearer $TOKEN" --
+./bin/mcp-xray --url https://example.com/mcp -header "Authorization: Bearer $TOKEN" --   # credentials need https off-loopback
 
 # or watch the scan live in a terminal UI instead of a one-shot report:
 ./bin/mcp-xray --dashboard -- ./bin/example-server
@@ -388,7 +453,8 @@ re-run `internal/probes`'s tests in smaller batches
 `-run TestAuthBypass`, and so on) rather than treating it as a real
 failure.
 
-Requires Go 1.23 or newer.
+Requires Go 1.26.11 or newer (see `go.mod`; earlier 1.26 patch releases
+have reachable standard-library vulnerabilities).
 
 ## Architecture
 
