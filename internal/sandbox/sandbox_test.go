@@ -3,6 +3,7 @@ package sandbox
 import (
 	"context"
 	_ "embed"
+	"strings"
 	"testing"
 	"time"
 )
@@ -12,6 +13,45 @@ var echoWasm []byte
 
 //go:embed testdata/uppercase.wasm
 var uppercaseWasm []byte
+
+//go:embed testdata/flood.wasm
+var floodWasm []byte
+
+// TestRunKillsAModuleFloodingStdout confirms a probe stuck writing to
+// stdout forever is killed once it crosses maxStdoutBytes - promptly,
+// not only when the much longer timeout finally fires - and that the
+// host never buffers more than the cap.
+func TestRunKillsAModuleFloodingStdout(t *testing.T) {
+	old := maxStdoutBytes
+	maxStdoutBytes = 1 << 20
+	t.Cleanup(func() { maxStdoutBytes = old })
+
+	start := time.Now()
+	out, err := Run(context.Background(), floodWasm, nil, 30*time.Second)
+	if err == nil || !strings.Contains(err.Error(), "exceeded") {
+		t.Fatalf("Run() of a stdout-flooding module = (%d bytes, %v), want an output-exceeded error", len(out), err)
+	}
+	if elapsed := time.Since(start); elapsed > 15*time.Second {
+		t.Errorf("Run() took %v to stop a flooding module, want it killed at the cap, well before the 30s timeout", elapsed)
+	}
+}
+
+// TestRunBoundsAModuleFloodingStderr confirms stderr - which only ever
+// feeds an error message - is truncated at maxStderrBytes rather than
+// buffered without limit while the module runs until its timeout.
+func TestRunBoundsAModuleFloodingStderr(t *testing.T) {
+	old := maxStderrBytes
+	maxStderrBytes = 4 << 10
+	t.Cleanup(func() { maxStderrBytes = old })
+
+	_, err := Run(context.Background(), floodWasm, []byte("stderr"), 2*time.Second)
+	if err == nil {
+		t.Fatal("Run() of a module that never exits: want a timeout error, got nil")
+	}
+	if len(err.Error()) > maxStderrBytes+1024 {
+		t.Errorf("error message is %d bytes, want stderr truncated to about %d", len(err.Error()), maxStderrBytes)
+	}
+}
 
 func TestRunEchoesStdinToStdout(t *testing.T) {
 	out, err := Run(context.Background(), echoWasm, []byte("hello"), DefaultTimeout)

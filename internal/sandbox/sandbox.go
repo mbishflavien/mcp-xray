@@ -91,16 +91,69 @@ func Run(ctx context.Context, wasmBinary []byte, input []byte, timeout time.Dura
 		return nil, fmt.Errorf("compile probe: %w", err)
 	}
 
-	var stdout, stderr bytes.Buffer
+	// The module's own memory is capped by memoryLimitPages, but whatever
+	// it writes to stdout/stderr lands in host memory, outside that cap.
+	// A probe driven into a runaway output loop must not be able to grow
+	// those buffers without bound: crossing stdout's cap kills the module
+	// (via ctx and WithCloseOnContextDone) and fails the run; stderr,
+	// which only ever feeds an error message, is just truncated.
+	ctx, kill := context.WithCancel(ctx)
+	defer kill()
+	stdout := &cappedWriter{limit: maxStdoutBytes, onOverflow: kill}
+	stderr := &cappedWriter{limit: maxStderrBytes}
 	config := wazero.NewModuleConfig().
 		WithStdin(bytes.NewReader(input)).
-		WithStdout(&stdout).
-		WithStderr(&stderr)
+		WithStdout(stdout).
+		WithStderr(stderr)
 		// No WithFS, no WithEnv, no network import: the module has no
 		// filesystem, environment, or network access.
 
-	if _, err := runtime.InstantiateModule(ctx, compiled, config); err != nil {
-		return nil, fmt.Errorf("run probe: %w (stderr: %s)", err, stderr.String())
+	_, err = runtime.InstantiateModule(ctx, compiled, config)
+	if stdout.overflowed {
+		return nil, fmt.Errorf("run probe: output exceeded %d bytes", maxStdoutBytes)
 	}
-	return stdout.Bytes(), nil
+	if err != nil {
+		return nil, fmt.Errorf("run probe: %w (stderr: %s)", err, stderr.buf.String())
+	}
+	return stdout.buf.Bytes(), nil
+}
+
+// maxStdoutBytes bounds how much a probe may write to stdout. The
+// largest legitimate output is schema-fuzz's: up to maxSchemaFields (200)
+// fields, each with a 100KB oversized-string mutation, so ~20MB, plus
+// JSON overhead - 64MiB leaves ample headroom while still bounding a
+// runaway. A var so tests can shrink it.
+var maxStdoutBytes = 64 << 20
+
+// maxStderrBytes bounds how much of a probe's stderr is kept for an
+// error message. Nothing parses it; it only has to be enough to explain
+// a failure.
+var maxStderrBytes = 64 << 10
+
+// cappedWriter buffers at most limit bytes. Past that, it keeps nothing
+// more and, if onOverflow is set, calls it once (Run uses that to kill
+// the module) and fails the write; without onOverflow it silently
+// discards the excess, which suits stderr. The module is single-
+// threaded, and wazero calls these from the goroutine running it, so no
+// locking is needed.
+type cappedWriter struct {
+	buf        bytes.Buffer
+	limit      int
+	onOverflow func()
+	overflowed bool
+}
+
+func (w *cappedWriter) Write(p []byte) (int, error) {
+	if room := w.limit - w.buf.Len(); len(p) > room {
+		w.buf.Write(p[:max(room, 0)])
+		if w.onOverflow == nil {
+			return len(p), nil
+		}
+		if !w.overflowed {
+			w.overflowed = true
+			w.onOverflow()
+		}
+		return max(room, 0), fmt.Errorf("output exceeded %d bytes", w.limit)
+	}
+	return w.buf.Write(p)
 }
