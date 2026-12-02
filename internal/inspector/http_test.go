@@ -120,6 +120,22 @@ func TestParseHeaderFlagAllowsTabAndTokenPunctuation(t *testing.T) {
 	}
 }
 
+func TestParseHeaderFlagRejectsReservedHeaders(t *testing.T) {
+	for _, raw := range []string{
+		"Host: evil.example",
+		"content-length: 0",
+		"Transfer-Encoding: chunked",
+		"Connection: close",
+		"mcp-session-id: someone-elses-session",
+		"Mcp-Protocol-Version: 1999-01-01",
+		"Content-Type: text/plain",
+	} {
+		if _, _, err := ParseHeaderFlag(raw); err == nil {
+			t.Errorf("ParseHeaderFlag(%q): want an error for a reserved header, got nil", raw)
+		}
+	}
+}
+
 // TestParseHeaderFlagErrorsNeverLeakTheValue confirms no rejected header
 // ever has its value (typically a credential) echoed into the error
 // message, which ends up on stderr and in CI logs.

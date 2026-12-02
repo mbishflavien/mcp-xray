@@ -50,10 +50,40 @@ func ParseHeaderFlag(raw string) (name, value string, err error) {
 	if !isHTTPToken(name) {
 		return "", "", fmt.Errorf("header: name is not a valid HTTP field name (letters, digits, and !#$%%&'*+-.^_`|~ only)")
 	}
+	if reservedHeaders[http.CanonicalHeaderKey(name)] {
+		return "", "", fmt.Errorf("header %q: set by mcp-xray's HTTP transport itself and can't be overridden", name)
+	}
 	if i := strings.IndexFunc(value, isForbiddenFieldValueRune); i >= 0 {
 		return "", "", fmt.Errorf("header %q: value contains a control byte (0x%02x)", name, value[i])
 	}
 	return name, value, nil
+}
+
+// reservedHeaders are header fields headerInjectingTransport must never
+// overwrite, keyed by canonical form. The first group controls message
+// framing and connection handling: letting a flag override them could
+// desynchronize the request from its body (request smuggling against
+// whatever proxy sits in front of the target) or redirect it to a
+// different virtual host than the URL names. The second group is the
+// MCP Streamable HTTP transport's own protocol state - Mcp-Session-Id in
+// particular would let one scan silently ride (or hijack) another
+// client's session instead of the fresh one mcp-xray negotiated.
+var reservedHeaders = map[string]bool{
+	"Host":              true,
+	"Content-Length":    true,
+	"Transfer-Encoding": true,
+	"Connection":        true,
+	"Keep-Alive":        true,
+	"Proxy-Connection":  true,
+	"Upgrade":           true,
+	"Te":                true,
+	"Trailer":           true,
+
+	"Content-Type":         true,
+	"Accept":               true,
+	"Mcp-Session-Id":       true,
+	"Mcp-Protocol-Version": true,
+	"Last-Event-Id":        true,
 }
 
 // isHTTPToken reports whether s is a non-empty RFC 9110 "token" - the
