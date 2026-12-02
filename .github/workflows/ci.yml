@@ -52,7 +52,11 @@ jobs:
         run: go test ./... -p 1
 
       - name: Install govulncheck
-        run: go install golang.org/x/vuln/cmd/govulncheck@latest
+        # Pinned to an exact version rather than @latest, so this step runs
+        # the same reviewed code every time; go install still verifies the
+        # module against the public checksum database (sum.golang.org).
+        # Bump deliberately.
+        run: go install golang.org/x/vuln/cmd/govulncheck@v1.10.0
 
       - name: Scan for known vulnerabilities
         run: govulncheck ./...
