@@ -115,13 +115,9 @@ func run(args []string) (int, error) {
 		return 0, fmt.Errorf("-dashboard and -format are mutually exclusive; the dashboard replaces the one-shot report entirely")
 	}
 
-	parsedHeaders := make(map[string]string, len(headers))
-	for _, raw := range headers {
-		name, value, err := inspector.ParseHeaderFlag(raw)
-		if err != nil {
-			return 0, err
-		}
-		parsedHeaders[name] = value
+	parsedHeaders, err := inspector.ParseHeaderFlags(headers)
+	if err != nil {
+		return 0, err
 	}
 
 	outputFormat, err := report.ParseFormat(*format)

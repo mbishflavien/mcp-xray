@@ -59,6 +59,30 @@ func ParseHeaderFlag(raw string) (name, value string, err error) {
 	return name, value, nil
 }
 
+// ParseHeaderFlags parses every repeated -header flag with
+// ParseHeaderFlag and builds HTTPConfig.Headers from them, keyed by
+// canonical header name. Giving the same header twice is an error, even
+// when the two differ only in case ("authorization" vs "Authorization"):
+// both would otherwise survive as distinct map keys, and
+// headerInjectingTransport's ranging over the map would then send
+// whichever one Go's randomized map iteration happened to visit last -
+// a different credential on different runs, with no warning.
+func ParseHeaderFlags(raws []string) (map[string]string, error) {
+	headers := make(map[string]string, len(raws))
+	for _, raw := range raws {
+		name, value, err := ParseHeaderFlag(raw)
+		if err != nil {
+			return nil, err
+		}
+		canonical := http.CanonicalHeaderKey(name)
+		if _, dup := headers[canonical]; dup {
+			return nil, fmt.Errorf("header %q given more than once", canonical)
+		}
+		headers[canonical] = value
+	}
+	return headers, nil
+}
+
 // reservedHeaders are header fields headerInjectingTransport must never
 // overwrite, keyed by canonical form. The first group controls message
 // framing and connection handling: letting a flag override them could

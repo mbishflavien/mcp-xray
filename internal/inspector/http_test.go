@@ -136,6 +136,26 @@ func TestParseHeaderFlagRejectsReservedHeaders(t *testing.T) {
 	}
 }
 
+func TestParseHeaderFlagsCanonicalizesNames(t *testing.T) {
+	headers, err := ParseHeaderFlags([]string{"x-api-key: a", "authorization: Bearer b"})
+	if err != nil {
+		t.Fatalf("ParseHeaderFlags() error: %v", err)
+	}
+	if headers["X-Api-Key"] != "a" || headers["Authorization"] != "Bearer b" || len(headers) != 2 {
+		t.Errorf("headers = %v, want canonical keys X-Api-Key and Authorization", headers)
+	}
+}
+
+func TestParseHeaderFlagsRejectsDuplicatesDifferingOnlyInCase(t *testing.T) {
+	_, err := ParseHeaderFlags([]string{"Authorization: Bearer one", "authorization: Bearer two"})
+	if err == nil {
+		t.Fatal("ParseHeaderFlags() with the same header twice: want an error, got nil")
+	}
+	if strings.Contains(err.Error(), "one") || strings.Contains(err.Error(), "two") {
+		t.Errorf("error %q leaks a header value", err)
+	}
+}
+
 // TestParseHeaderFlagErrorsNeverLeakTheValue confirms no rejected header
 // ever has its value (typically a credential) echoed into the error
 // message, which ends up on stderr and in CI logs.
