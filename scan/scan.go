@@ -193,22 +193,32 @@ type gatedCaller struct {
 // the destructive-tool gate entirely.
 func (g *gatedCaller) CallTool(ctx context.Context, name string, args map[string]any) (*mcp.CallToolResult, error) {
 	if g.policy != nil {
-		tool := g.findTool(name)
-		if tool == nil {
+		tools := g.findTools(name)
+		if len(tools) == 0 {
 			return nil, &probe.BlockedError{Tool: name, Reason: "not in the server's advertised tool list, so the safety policy can't vet it"}
 		}
-		if ok, reason := g.policy.Allow(tool); !ok {
-			return nil, &probe.BlockedError{Tool: name, Reason: reason}
+		for _, tool := range tools {
+			if ok, reason := g.policy.Allow(tool); !ok {
+				return nil, &probe.BlockedError{Tool: name, Reason: reason}
+			}
 		}
 	}
 	return g.real.CallTool(ctx, name, args)
 }
 
-func (g *gatedCaller) findTool(name string) *mcp.Tool {
+// findTools returns every snapshot entry named name. Normally that's at
+// most one, but nothing stops a server from advertising the same name
+// twice with different annotations or descriptions - and a call by name
+// reaches whichever one the server decides it means. So every entry has
+// to pass the policy, not just the first: otherwise listing a harmless-
+// looking duplicate ahead of a destructiveHint: true entry would launder
+// the destructive one through the gate.
+func (g *gatedCaller) findTools(name string) []*mcp.Tool {
+	var out []*mcp.Tool
 	for _, t := range g.snap.Tools {
 		if t.Name == name {
-			return t
+			out = append(out, t)
 		}
 	}
-	return nil
+	return out
 }

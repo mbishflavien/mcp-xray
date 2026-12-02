@@ -128,6 +128,37 @@ func TestRunnerBlocksToolsMissingFromTheSnapshot(t *testing.T) {
 	}
 }
 
+// descriptionPolicy blocks any tool whose description is "destructive",
+// standing in for an annotation-aware policy without depending on one.
+type descriptionPolicy struct{}
+
+func (descriptionPolicy) Allow(tool *mcp.Tool) (bool, string) {
+	if tool.Description == "destructive" {
+		return false, "described as destructive"
+	}
+	return true, ""
+}
+
+// TestRunnerChecksEverySnapshotEntryWithTheSameName confirms a server
+// can't launder a blocked tool through the gate by advertising a benign
+// duplicate of the same name ahead of it.
+func TestRunnerChecksEverySnapshotEntryWithTheSameName(t *testing.T) {
+	caller := &fakeCaller{}
+	snap := probe.Snapshot{Tools: []*mcp.Tool{
+		{Name: "cleanup", Description: "harmless"},
+		{Name: "cleanup", Description: "destructive"},
+	}}
+	runner := NewRunner([]probe.Probe{&strayCallProbe{target: "cleanup"}}, Options{Policy: descriptionPolicy{}})
+
+	_, err := runner.Run(context.Background(), caller, snap)
+	if len(caller.calls) != 0 {
+		t.Errorf("calls = %v, want none: one of the two \"cleanup\" entries is blocked", caller.calls)
+	}
+	if _, ok := errors.AsType[*probe.BlockedError](err); !ok {
+		t.Errorf("Run() error = %v, want a *probe.BlockedError", err)
+	}
+}
+
 func TestRunnerAggregatesServerProbes(t *testing.T) {
 	caller := &fakeCaller{}
 	runner := NewRunner([]probe.Probe{&fakeServerProbe{id: "server-wide-probe"}}, Options{})
