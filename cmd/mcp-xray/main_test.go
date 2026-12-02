@@ -166,6 +166,37 @@ func TestRunConnectsOverHTTP(t *testing.T) {
 	}
 }
 
+// TestRunInterruptedScanNeverExitsZero confirms a scan cut short (as by
+// Ctrl-C) fails with errScanIncomplete even when --fail-on, judging only
+// the partial findings, would have passed - while still writing the
+// partial report.
+func TestRunInterruptedScanNeverExitsZero(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	old := runContext
+	runContext = func() (context.Context, context.CancelFunc) { return ctx, cancel }
+	t.Cleanup(func() { runContext = old })
+
+	mcpServer := mcp.NewServer(&mcp.Implementation{Name: "e2e-test-server", Version: "1.0.0"}, nil)
+	mcp.AddTool(mcpServer, &mcp.Tool{Name: "greet", Description: "say hi"},
+		func(_ context.Context, _ *mcp.CallToolRequest, args e2eGreetArgs) (*mcp.CallToolResult, any, error) {
+			cancel() // the operator hits Ctrl-C as soon as the first probe call lands
+			return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: "Hi " + args.Name}}}, nil, nil
+		})
+	srv := httptest.NewServer(mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return mcpServer }, nil))
+	defer srv.Close()
+
+	restore := captureStdout(t)
+	_, err := run([]string{"-timeout", "5s", "-fail-on", "critical", "-url", srv.URL, "--"})
+	output := restore()
+
+	if !errors.Is(err, errScanIncomplete) {
+		t.Errorf("run() error = %v, want errScanIncomplete", err)
+	}
+	if !strings.Contains(output, "e2e-test-server") {
+		t.Errorf("output = %q, want the partial report still written", output)
+	}
+}
+
 // TestRunSARIFIncludesToolVersion confirms a real -format sarif run
 // carries mcp-xray's own version through to the report, not just the
 // -version flag's own standalone print.

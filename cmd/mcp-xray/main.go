@@ -4,6 +4,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"os"
@@ -147,7 +148,7 @@ func run(args []string) (int, error) {
 		return 0, err
 	}
 
-	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt)
+	ctx, cancel := runContext()
 	defer cancel()
 
 	var session *inspector.Session
@@ -254,8 +255,28 @@ func run(args []string) (int, error) {
 		return 0, fmt.Errorf("write report: %w", err)
 	}
 
+	// An interrupted scan still gets its partial report written above -
+	// whatever was found is worth seeing - but it must never exit 0 on
+	// the strength of it: --fail-on judged only the tools that happened
+	// to run before Ctrl-C, so a CI gate would otherwise pass a scan that
+	// never looked at the rest of the server.
+	if ctx.Err() != nil {
+		return 0, errScanIncomplete
+	}
 	return report.ExitCode(findingsOut, failOnSeverity, failOnSet), nil
 }
+
+// runContext returns the ctx a scan runs under: canceled on Ctrl-C. A
+// var so tests can substitute one they cancel themselves mid-scan, since
+// delivering a real os.Interrupt to the test process isn't portable.
+var runContext = func() (context.Context, context.CancelFunc) {
+	return signal.NotifyContext(context.Background(), os.Interrupt)
+}
+
+// errScanIncomplete is returned (and so exits 1) whenever a scan stops
+// before every probe has run, whatever --fail-on would have said about
+// the findings collected so far.
+var errScanIncomplete = errors.New("scan interrupted before it finished; any report above is incomplete")
 
 func indexOf(args []string, target string) int {
 	for i, a := range args {
