@@ -8,6 +8,7 @@ import (
 	"flag"
 	"fmt"
 	"log"
+	"net"
 	"net/http"
 	"strings"
 	"time"
@@ -183,9 +184,19 @@ func main() {
 		})
 
 	if *httpAddr != "" {
-		handler := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return server }, nil)
-		log.Printf("example-server: listening on %s", *httpAddr)
-		if err := http.ListenAndServe(*httpAddr, handler); err != nil {
+		addr, err := loopbackAddr(*httpAddr)
+		if err != nil {
+			log.Fatal(err)
+		}
+		srv := &http.Server{
+			Addr:    addr,
+			Handler: mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return server }, nil),
+			// Without this, one client trickling header bytes can hold a
+			// connection (and its goroutine) open forever.
+			ReadHeaderTimeout: 10 * time.Second,
+		}
+		log.Printf("example-server: listening on %s", addr)
+		if err := srv.ListenAndServe(); err != nil {
 			log.Fatal(err)
 		}
 		return
@@ -194,4 +205,27 @@ func main() {
 	if err := server.Run(context.Background(), &mcp.StdioTransport{}); err != nil {
 		log.Fatal(err)
 	}
+}
+
+// loopbackAddr resolves the -http flag to an address on the loopback
+// interface only. This server is deliberately vulnerable - it leaks
+// secrets, honors forged roles, and serves prompt-injection payloads -
+// so "-http :8080", which in Go means every interface, would hand all of
+// that to anyone on the same network. An empty host now means
+// 127.0.0.1, and any non-loopback host is refused outright.
+func loopbackAddr(flagValue string) (string, error) {
+	host, port, err := net.SplitHostPort(flagValue)
+	if err != nil {
+		return "", fmt.Errorf("-http %q: %w", flagValue, err)
+	}
+	switch {
+	case host == "":
+		host = "127.0.0.1"
+	case host == "localhost":
+	default:
+		if ip := net.ParseIP(host); ip == nil || !ip.IsLoopback() {
+			return "", fmt.Errorf("-http %q: example-server is intentionally vulnerable and only listens on loopback (127.0.0.1, ::1, or localhost)", flagValue)
+		}
+	}
+	return net.JoinHostPort(host, port), nil
 }
