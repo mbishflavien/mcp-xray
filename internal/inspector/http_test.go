@@ -561,6 +561,25 @@ func TestCappedBodyStopsReadingOnceOverTheLimit(t *testing.T) {
 	}
 }
 
+// TestConnectHTTPCapsOversizedResponseHeaders confirms a server that
+// answers with more than maxResponseHeaderBytes of headers fails the
+// connection rather than having them all buffered.
+func TestConnectHTTPCapsOversizedResponseHeaders(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("X-Padding", strings.Repeat("a", 2*maxResponseHeaderBytes))
+		w.WriteHeader(http.StatusOK)
+	}))
+	t.Cleanup(srv.Close)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	_, err := ConnectHTTP(ctx, srv.URL, 5*time.Second, HTTPConfig{})
+	if err == nil || !strings.Contains(err.Error(), "header") {
+		t.Errorf("ConnectHTTP() against oversized response headers: want a header-size error, got %v", err)
+	}
+}
+
 // TestConnectHTTPCapsOversizedResponseBody confirms a real server's
 // response body larger than maxResponseBodyBytes fails the call with a
 // clear error instead of being read in full (or hanging, against an

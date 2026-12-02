@@ -198,7 +198,13 @@ func ConnectHTTP(ctx context.Context, endpoint string, timeout time.Duration, cf
 				DialContext:           dialer.DialContext,
 				TLSHandshakeTimeout:   timeout,
 				ResponseHeaderTimeout: timeout,
-				TLSClientConfig:       &tls.Config{InsecureSkipVerify: cfg.InsecureSkipTLSVerify},
+				// cappedBody bounds the body; this bounds the headers,
+				// which it never sees. net/http's client default is 10MiB
+				// of headers per response - far more than any honest MCP
+				// server sends, and memory a hostile one gets for free on
+				// every single call.
+				MaxResponseHeaderBytes: maxResponseHeaderBytes,
+				TLSClientConfig:        &tls.Config{InsecureSkipVerify: cfg.InsecureSkipTLSVerify},
 			},
 			headers: cfg.Headers,
 		},
@@ -278,6 +284,11 @@ func (t *headerInjectingTransport) RoundTrip(req *http.Request) (*http.Response,
 // cap is a hard error, not a silent truncation. It's a var, not a const,
 // so tests can exercise the cap without needing a genuinely huge body.
 var maxResponseBodyBytes int64 = 10 << 20 // 10MiB
+
+// maxResponseHeaderBytes bounds the total size of a single response's
+// headers. 64KiB is several times what a real server sends, even with a
+// handful of cookies and tracing headers.
+const maxResponseHeaderBytes = 64 << 10
 
 // cappedBody wraps a response body, failing with a clear error once more
 // than limit bytes have been read from it, rather than truncating
