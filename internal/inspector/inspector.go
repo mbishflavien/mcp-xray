@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"os/exec"
+	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -18,15 +19,31 @@ type Session struct {
 // Connect opens a client session over the given transport. Tests use this
 // directly with an in-memory transport; ConnectCommand is the real-world
 // entry point.
+//
+// The initialize handshake is bounded by handshakeTimeout. Over HTTP,
+// ConnectHTTP's ResponseHeaderTimeout already catches a server that
+// never answers, but stdio has nothing equivalent: a server process that
+// starts and then simply never writes a response would otherwise block
+// mcp-xray forever, with no ctx deadline anywhere above it. Bounding the
+// ctx passed to client.Connect only bounds the handshake - the SDK
+// detaches the session's own lifetime from it.
 func Connect(ctx context.Context, transport mcp.Transport) (*Session, error) {
 	client := mcp.NewClient(&mcp.Implementation{Name: "mcp-xray", Version: "0.1.0"}, nil)
 
-	session, err := client.Connect(ctx, transport, nil)
+	hctx, cancel := context.WithTimeout(ctx, handshakeTimeout)
+	defer cancel()
+	session, err := client.Connect(hctx, transport, nil)
 	if err != nil {
 		return nil, fmt.Errorf("connect: %w", err)
 	}
 	return &Session{session: session}, nil
 }
+
+// handshakeTimeout bounds the MCP initialize handshake. Generous for a
+// server that has to start up first (an interpreter, a container), short
+// enough that a hung one doesn't stall a CI job indefinitely. A var so
+// tests can shorten it.
+var handshakeTimeout = 30 * time.Second
 
 // ConnectCommand starts the given command and connects to it as an MCP
 // server over stdio.

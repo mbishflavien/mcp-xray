@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -77,6 +78,53 @@ func TestSnapshotCapsToolCount(t *testing.T) {
 	}
 	if len(snap.Tools) != 3 {
 		t.Errorf("Snapshot() collected %d tools from a 10-tool server with maxListItems=3, want exactly 3", len(snap.Tools))
+	}
+}
+
+// TestConnectBoundsAHungHandshake confirms a server that never answers
+// initialize makes Connect fail after handshakeTimeout, rather than block
+// forever under a ctx with no deadline of its own.
+func TestConnectBoundsAHungHandshake(t *testing.T) {
+	old := handshakeTimeout
+	handshakeTimeout = 200 * time.Millisecond
+	t.Cleanup(func() { handshakeTimeout = old })
+
+	ctx := t.Context() // deliberately no deadline
+	transport := startRawServer(ctx, t, func(*jsonrpc.Request) (any, bool) { return nil, false })
+
+	done := make(chan error, 1)
+	go func() {
+		s, err := Connect(ctx, transport)
+		if err == nil {
+			_ = s.Close()
+		}
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		if err == nil {
+			t.Error("Connect() to a server that never answers initialize: want an error, got nil")
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("Connect() still blocked 10s after a 200ms handshakeTimeout")
+	}
+}
+
+// TestConnectSessionOutlivesTheHandshakeDeadline confirms bounding the
+// handshake doesn't also bound the session: calls made well after
+// handshakeTimeout has passed still work.
+func TestConnectSessionOutlivesTheHandshakeDeadline(t *testing.T) {
+	old := handshakeTimeout
+	handshakeTimeout = 100 * time.Millisecond
+	t.Cleanup(func() { handshakeTimeout = old })
+
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	session := startTestServer(ctx, t)
+
+	time.Sleep(3 * handshakeTimeout)
+	if _, err := session.CallTool(ctx, "greet", map[string]any{"name": "x"}); err != nil {
+		t.Errorf("CallTool() after the handshake deadline passed: %v", err)
 	}
 }
 
