@@ -29,8 +29,18 @@ var DefaultKeywords = []string{
 	"revoke", "disable", "reset",
 }
 
-// KeywordPolicy blocks a tool when its name contains one of Keywords,
-// unless the tool is in Allowlist or AllowAll is set.
+// KeywordPolicy blocks a tool when its name contains one of Keywords, or
+// when the server itself annotates it destructiveHint: true, unless the
+// tool is in Allowlist or AllowAll is set.
+//
+// The MCP spec warns clients never to make tool-use decisions from an
+// untrusted server's annotations. That warning is about trusting a hint
+// to *permit* something; here a hint can only ever add a block, never
+// remove one, so a lying server gains nothing it couldn't already get
+// (it can always just misbehave when called). An honest server, though,
+// gets its own explicit "this is destructive" respected even when the
+// tool's name gives no hint of it - cleanup_cache, rotate_keys,
+// archive_project.
 type KeywordPolicy struct {
 	Keywords  []string
 	Allowlist map[string]bool
@@ -46,6 +56,13 @@ func NewKeywordPolicy() *KeywordPolicy {
 func (p *KeywordPolicy) Allow(tool *mcp.Tool) (bool, string) {
 	if p.AllowAll || p.Allowlist[tool.Name] {
 		return true, ""
+	}
+	// Only an explicit true counts. The spec's default for an absent
+	// destructiveHint is also "true", but honoring that default would
+	// block every unannotated tool - nearly all of them today - and
+	// make the gate meaningless rather than safer.
+	if a := tool.Annotations; a != nil && a.DestructiveHint != nil && *a.DestructiveHint {
+		return false, "server annotates the tool destructiveHint: true"
 	}
 	name := strings.ToLower(tool.Name)
 	for _, keyword := range p.Keywords {

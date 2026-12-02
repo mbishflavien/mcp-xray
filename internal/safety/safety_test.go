@@ -52,6 +52,31 @@ func TestKeywordPolicyAllowlistOverride(t *testing.T) {
 	}
 }
 
+func TestKeywordPolicyHonorsDestructiveHint(t *testing.T) {
+	yes, no := true, false
+	policy := NewKeywordPolicy()
+
+	if ok, reason := policy.Allow(&mcp.Tool{Name: "cleanup_cache", Annotations: &mcp.ToolAnnotations{DestructiveHint: &yes}}); ok {
+		t.Error("a tool annotated destructiveHint: true should be blocked even with a benign-looking name")
+	} else if reason == "" {
+		t.Error("a blocked call should have a non-empty reason")
+	}
+	if ok, _ := policy.Allow(&mcp.Tool{Name: "cleanup_cache", Annotations: &mcp.ToolAnnotations{DestructiveHint: &no}}); !ok {
+		t.Error("destructiveHint: false should not block a benign-looking name")
+	}
+	if ok, _ := policy.Allow(&mcp.Tool{Name: "cleanup_cache", Annotations: &mcp.ToolAnnotations{}}); !ok {
+		t.Error("an absent destructiveHint should not block on its own")
+	}
+	if ok, _ := policy.Allow(&mcp.Tool{Name: "delete_all", Annotations: &mcp.ToolAnnotations{DestructiveHint: &no}}); ok {
+		t.Error("destructiveHint: false must never un-block a keyword match")
+	}
+
+	policy.Allowlist = map[string]bool{"cleanup_cache": true}
+	if ok, _ := policy.Allow(&mcp.Tool{Name: "cleanup_cache", Annotations: &mcp.ToolAnnotations{DestructiveHint: &yes}}); !ok {
+		t.Error("--allow-tool should still override the annotation, like it overrides keywords")
+	}
+}
+
 func TestKeywordPolicyAllowAll(t *testing.T) {
 	policy := NewKeywordPolicy()
 	policy.AllowAll = true
