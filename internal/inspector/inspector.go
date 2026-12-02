@@ -86,9 +86,19 @@ type CapabilitySnapshot struct {
 	Prompts       []*mcp.Prompt
 }
 
+// snapshotTimeout bounds the whole of Snapshot - every list request and
+// every page of every one - for the same reason handshakeTimeout bounds
+// Connect: over stdio, a server that answers initialize and then never
+// answers tools/list would otherwise block forever. A var so tests can
+// shorten it.
+var snapshotTimeout = 60 * time.Second
+
 // Snapshot introspects the connected server's tools, resources, and
-// prompts.
+// prompts, within snapshotTimeout.
 func (s *Session) Snapshot(ctx context.Context) (*CapabilitySnapshot, error) {
+	ctx, cancel := context.WithTimeout(ctx, snapshotTimeout)
+	defer cancel()
+
 	snap := &CapabilitySnapshot{}
 
 	if init := s.session.InitializeResult(); init != nil && init.ServerInfo != nil {

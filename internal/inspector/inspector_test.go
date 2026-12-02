@@ -128,6 +128,42 @@ func TestConnectSessionOutlivesTheHandshakeDeadline(t *testing.T) {
 	}
 }
 
+// TestSnapshotBoundsAServerThatNeverAnswersList confirms a server that
+// completes the handshake but then never answers tools/list makes
+// Snapshot fail after snapshotTimeout instead of blocking forever.
+func TestSnapshotBoundsAServerThatNeverAnswersList(t *testing.T) {
+	old := snapshotTimeout
+	snapshotTimeout = 200 * time.Millisecond
+	t.Cleanup(func() { snapshotTimeout = old })
+
+	ctx := t.Context() // deliberately no deadline
+	transport := startRawServer(ctx, t, func(req *jsonrpc.Request) (any, bool) {
+		if req.Method == "initialize" {
+			return initializeResult(req), true
+		}
+		return nil, false
+	})
+	session, err := Connect(ctx, transport)
+	if err != nil {
+		t.Fatalf("Connect() error: %v", err)
+	}
+	t.Cleanup(func() { _ = session.Close() })
+
+	done := make(chan error, 1)
+	go func() {
+		_, err := session.Snapshot(ctx)
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		if err == nil {
+			t.Error("Snapshot() against a server that never answers tools/list: want an error, got nil")
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("Snapshot() still blocked 10s after a 200ms snapshotTimeout")
+	}
+}
+
 func TestSnapshot(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()

@@ -35,6 +35,16 @@ func startRawServer(ctx context.Context, t *testing.T, respond func(req *jsonrpc
 			if !isReq || !req.IsCall() {
 				continue // notifications (e.g. notifications/initialized) need no answer
 			}
+			if req.Method == "server/discover" {
+				// Answer like a server predating discovery, so the client
+				// falls back to the classic initialize handshake that
+				// respond (and initializeResult) is written against.
+				notFound := &jsonrpc.Error{Code: jsonrpc.CodeMethodNotFound, Message: "method not found"}
+				if err := conn.Write(ctx, &jsonrpc.Response{ID: req.ID, Error: notFound}); err != nil {
+					return
+				}
+				continue
+			}
 			result, ok := respond(req)
 			if !ok {
 				continue
@@ -49,4 +59,18 @@ func startRawServer(ctx context.Context, t *testing.T, respond func(req *jsonrpc
 		}
 	}()
 	return clientTransport
+}
+
+// initializeResult answers an initialize request, echoing back the
+// protocol version the client asked for so the handshake always agrees.
+func initializeResult(req *jsonrpc.Request) map[string]any {
+	var params struct {
+		ProtocolVersion string `json:"protocolVersion"`
+	}
+	_ = json.Unmarshal(req.Params, &params)
+	return map[string]any{
+		"protocolVersion": params.ProtocolVersion,
+		"capabilities":    map[string]any{"tools": map[string]any{}, "resources": map[string]any{}, "prompts": map[string]any{}},
+		"serverInfo":      map[string]any{"name": "raw-server", "version": "1.0.0"},
+	}
 }
