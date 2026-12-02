@@ -89,6 +89,37 @@ func TestParseHeaderFlagRejectsCRInName(t *testing.T) {
 	}
 }
 
+func TestParseHeaderFlagRejectsInvalidFieldNames(t *testing.T) {
+	for _, raw := range []string{
+		"X Api Key: v",    // spaces
+		"X-Ünicode: v",    // non-ASCII
+		"X-Api(Key): v",   // separator characters
+		"X-Api\x00Key: v", // NUL
+	} {
+		if _, _, err := ParseHeaderFlag(raw); err == nil {
+			t.Errorf("ParseHeaderFlag(%q): want an error for an invalid field name, got nil", raw)
+		}
+	}
+}
+
+func TestParseHeaderFlagRejectsControlBytesInValue(t *testing.T) {
+	for _, raw := range []string{"X-Key: a\x00b", "X-Key: a\x7fb", "X-Key: a\x1bb"} {
+		if _, _, err := ParseHeaderFlag(raw); err == nil {
+			t.Errorf("ParseHeaderFlag(%q): want an error for a control byte in the value, got nil", raw)
+		}
+	}
+}
+
+func TestParseHeaderFlagAllowsTabAndTokenPunctuation(t *testing.T) {
+	name, value, err := ParseHeaderFlag("X-Api_Key.v2~: a\tb")
+	if err != nil {
+		t.Fatalf("ParseHeaderFlag() error: %v", err)
+	}
+	if name != "X-Api_Key.v2~" || value != "a\tb" {
+		t.Errorf("got (%q, %q)", name, value)
+	}
+}
+
 // TestParseHeaderFlagErrorsNeverLeakTheValue confirms no rejected header
 // ever has its value (typically a credential) echoed into the error
 // message, which ends up on stderr and in CI logs.

@@ -47,13 +47,43 @@ func ParseHeaderFlag(raw string) (name, value string, err error) {
 	if name == "" {
 		return "", "", fmt.Errorf("header: empty name")
 	}
-	if strings.ContainsAny(name, "\r\n") {
-		return "", "", fmt.Errorf("header: name contains a CR or LF byte")
+	if !isHTTPToken(name) {
+		return "", "", fmt.Errorf("header: name is not a valid HTTP field name (letters, digits, and !#$%%&'*+-.^_`|~ only)")
 	}
-	if strings.ContainsAny(value, "\r\n") {
-		return "", "", fmt.Errorf("header %q: value contains a CR or LF byte", name)
+	if i := strings.IndexFunc(value, isForbiddenFieldValueRune); i >= 0 {
+		return "", "", fmt.Errorf("header %q: value contains a control byte (0x%02x)", name, value[i])
 	}
 	return name, value, nil
+}
+
+// isHTTPToken reports whether s is a non-empty RFC 9110 "token" - the
+// only shape a field name may take. Anything else (spaces, CR/LF, a
+// second ':', non-ASCII) is either rejected by net/http at send time with
+// a far less clear error, or worse, smuggled into the request in a shape
+// some intermediary interprets differently than the server does.
+func isHTTPToken(s string) bool {
+	if s == "" {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		switch {
+		case c >= 'a' && c <= 'z', c >= 'A' && c <= 'Z', c >= '0' && c <= '9':
+		case strings.IndexByte("!#$%&'*+-.^_`|~", c) >= 0:
+		default:
+			return false
+		}
+	}
+	return true
+}
+
+// isForbiddenFieldValueRune reports whether r may not appear in a header
+// field value: every ASCII control character except horizontal tab. CR
+// and LF are the classic header-injection pair, but NUL and the rest are
+// just as invalid on the wire and have historically been truncation
+// points in proxies and servers written in C.
+func isForbiddenFieldValueRune(r rune) bool {
+	return (r < 0x20 && r != '\t') || r == 0x7f
 }
 
 // validateHTTPEndpoint checks that endpoint parses as a URL with an http
