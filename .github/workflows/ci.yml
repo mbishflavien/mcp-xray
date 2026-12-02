@@ -41,6 +41,16 @@ jobs:
       - name: Build
         run: go build ./...
 
+      - name: Verify embedded probe binaries match their source
+        # internal/probes/bin/*.wasm are committed and //go:embed'ed into
+        # every mcp-xray binary, so a .wasm that doesn't match the Go
+        # source next to it is code nobody reviewed. build-probes.sh is
+        # reproducible (same source + Go version => same bytes, on any
+        # OS), so rebuilding must leave the committed files unchanged.
+        run: |
+          ./scripts/build-probes.sh
+          git diff --exit-code --stat -- internal/probes/bin
+
       - name: Vet
         run: go vet ./...
 
