@@ -89,6 +89,28 @@ func TestParseHeaderFlagRejectsCRInName(t *testing.T) {
 	}
 }
 
+// TestParseHeaderFlagErrorsNeverLeakTheValue confirms no rejected header
+// ever has its value (typically a credential) echoed into the error
+// message, which ends up on stderr and in CI logs.
+func TestParseHeaderFlagErrorsNeverLeakTheValue(t *testing.T) {
+	const secret = "s3cr3t-token-value"
+	for _, raw := range []string{
+		"Bearer " + secret,                      // forgot the "Name:" part entirely
+		": " + secret,                           // empty name
+		"Authorization: " + secret + "\r\nX: y", // CRLF in the value
+		"Auth\norization: " + secret,            // LF in the name
+	} {
+		_, _, err := ParseHeaderFlag(raw)
+		if err == nil {
+			t.Errorf("ParseHeaderFlag(%q): want an error, got nil", raw)
+			continue
+		}
+		if strings.Contains(err.Error(), secret) {
+			t.Errorf("ParseHeaderFlag(%q) error %q leaks the header value", raw, err)
+		}
+	}
+}
+
 func TestValidateHTTPEndpoint(t *testing.T) {
 	if _, err := validateHTTPEndpoint("https://example.com/mcp"); err != nil {
 		t.Errorf("validateHTTPEndpoint() error: %v", err)

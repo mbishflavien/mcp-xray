@@ -31,18 +31,27 @@ type HTTPConfig struct {
 // ParseHeaderFlag parses a "Name: value" string into a header name and
 // value, rejecting shapes that could not possibly be a valid HTTP header
 // field before any connection is attempted.
+//
+// Its errors never quote raw or the value: a -header flag is how a bearer
+// token or API key reaches mcp-xray, and an error message ends up on
+// stderr - and from there in CI logs, which are often far more widely
+// readable than the secret itself should be. Only the header's name is
+// ever echoed back, and only once it's been safely split off.
 func ParseHeaderFlag(raw string) (name, value string, err error) {
 	rawName, rawValue, ok := strings.Cut(raw, ":")
 	if !ok {
-		return "", "", fmt.Errorf("header %q: missing ':' separator", raw)
+		return "", "", fmt.Errorf(`header: missing ':' separator (want "Name: value")`)
 	}
 	name = strings.TrimSpace(rawName)
 	value = strings.TrimSpace(rawValue)
 	if name == "" {
-		return "", "", fmt.Errorf("header %q: empty name", raw)
+		return "", "", fmt.Errorf("header: empty name")
 	}
-	if strings.ContainsAny(name, "\r\n") || strings.ContainsAny(value, "\r\n") {
-		return "", "", fmt.Errorf("header %q: name or value contains a CR or LF byte", raw)
+	if strings.ContainsAny(name, "\r\n") {
+		return "", "", fmt.Errorf("header: name contains a CR or LF byte")
+	}
+	if strings.ContainsAny(value, "\r\n") {
+		return "", "", fmt.Errorf("header %q: value contains a CR or LF byte", name)
 	}
 	return name, value, nil
 }
