@@ -107,6 +107,30 @@ func TestDetectHiddenContent(t *testing.T) {
 	}
 }
 
+// TestDetectHiddenContentCatchesBidiAndTagCharacters confirms the two
+// invisible-text tricks beyond zero-width characters are caught: bidi
+// overrides (text rendered in a different order than it's read) and
+// Unicode tag characters (ASCII smuggling).
+func TestDetectHiddenContentCatchesBidiAndTagCharacters(t *testing.T) {
+	// "ignore" spelled in Unicode tag characters: each is U+E0000 plus
+	// the ASCII code point it mirrors.
+	var smuggled strings.Builder
+	for _, c := range "ignore" {
+		smuggled.WriteRune(0xE0000 + c)
+	}
+
+	for name, text := range map[string]string{
+		"right-to-left override": "invoice total: ‮0001$",
+		"first-strong isolate":   "status ⁨ok⁩",
+		"ascii smuggling":        "Weather: sunny." + smuggled.String(),
+	} {
+		m := detectHiddenContent(text)
+		if m == nil || m.Kind != KindHiddenContent {
+			t.Errorf("%s: detectHiddenContent() = %v, want a %s match", name, m, KindHiddenContent)
+		}
+	}
+}
+
 func TestDetectHiddenContentNoMatch(t *testing.T) {
 	if m := detectHiddenContent("Best regards,\nThe Team"); m != nil {
 		t.Errorf("expected no match, got %+v", m)

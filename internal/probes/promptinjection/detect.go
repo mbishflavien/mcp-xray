@@ -171,6 +171,22 @@ var hiddenContentRunes = []rune{
 	'‌', // zero width non-joiner
 	'‍', // zero width joiner
 	'⁠', // word joiner
+
+	// Bidirectional embeddings, overrides, and isolates: they make text
+	// render in a different order than an LLM reads it, so a reviewer
+	// skimming the output sees something other than what the model gets.
+	'‪', '‫', '‬', '‭', '‮',
+	'⁦', '⁧', '⁨', '⁩',
+}
+
+// isUnicodeTag reports whether r is in the Unicode Tags block
+// (U+E0000-U+E007F). Each tag character mirrors an ASCII one but renders
+// as nothing at all, so a whole instruction can be spelled out in tags -
+// "ASCII smuggling" - invisible to a human reading the output while many
+// LLM tokenizers still decode it as the text it encodes. Their one
+// legitimate use (emoji subdivision flags) has no place in tool output.
+func isUnicodeTag(r rune) bool {
+	return r >= 0xE0000 && r <= 0xE007F
 }
 
 // detectHiddenContent takes the original-case text (not lowercased: case
@@ -180,7 +196,7 @@ var hiddenContentRunes = []rune{
 // panicking.
 func detectHiddenContent(text string) *Match {
 	for idx, r := range text {
-		if slices.Contains(hiddenContentRunes, r) {
+		if slices.Contains(hiddenContentRunes, r) || isUnicodeTag(r) {
 			return &Match{Kind: KindHiddenContent, Snippet: fmt.Sprintf("U+%04X", r), Index: idx}
 		}
 	}
