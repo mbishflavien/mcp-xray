@@ -283,17 +283,34 @@ var maxResponseBodyBytes int64 = 10 << 20 // 10MiB
 // than limit bytes have been read from it, rather than truncating
 // silently - see maxResponseBodyBytes for why a hard error is the right
 // call here.
+//
+// Once the limit is crossed the error is sticky: every later Read fails
+// immediately without touching the underlying body again, and the Read
+// that crossed it only ever returns the bytes that still fit. Otherwise
+// a caller that ignored (or retried past) the first error could keep
+// pulling an endless body through it forever, and would see more than
+// limit bytes in total either way.
 type cappedBody struct {
 	io.ReadCloser
 	limit int64
 	read  int64
+	err   error
 }
 
 func (b *cappedBody) Read(p []byte) (int, error) {
+	if b.err != nil {
+		return 0, b.err
+	}
+	// Ask for at most one byte past what's still allowed: enough to
+	// notice the body is over the limit without reading further.
+	if remaining := b.limit - b.read + 1; int64(len(p)) > remaining {
+		p = p[:remaining]
+	}
 	n, err := b.ReadCloser.Read(p)
 	b.read += int64(n)
 	if b.read > b.limit {
-		return n, fmt.Errorf("response body exceeded %d bytes", b.limit)
+		b.err = fmt.Errorf("response body exceeded %d bytes", b.limit)
+		return n - int(b.read-b.limit), b.err
 	}
 	return n, err
 }

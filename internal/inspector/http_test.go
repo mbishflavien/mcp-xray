@@ -521,6 +521,46 @@ func TestCappedBodyErrorsPastTheLimit(t *testing.T) {
 	}
 }
 
+// countingReader counts how many bytes have been read from an endless
+// stream of 'a's.
+type countingReader struct{ n int64 }
+
+func (c *countingReader) Read(p []byte) (int, error) {
+	for i := range p {
+		p[i] = 'a'
+	}
+	c.n += int64(len(p))
+	return len(p), nil
+}
+
+// TestCappedBodyStopsReadingOnceOverTheLimit confirms crossing the limit
+// is sticky (later Reads fail without touching the underlying body) and
+// never hands the caller more than limit bytes in total.
+func TestCappedBodyStopsReadingOnceOverTheLimit(t *testing.T) {
+	src := &countingReader{}
+	body := &cappedBody{ReadCloser: io.NopCloser(src), limit: 10}
+
+	got, err := io.ReadAll(body)
+	if err == nil {
+		t.Fatal("ReadAll() over an endless body: want an error, got nil")
+	}
+	if len(got) > 10 {
+		t.Errorf("got %d bytes, want at most the 10-byte limit", len(got))
+	}
+	consumed := src.n
+	for range 3 {
+		if n, err := body.Read(make([]byte, 64)); n != 0 || err == nil {
+			t.Errorf("Read() after the limit = (%d, %v), want (0, error)", n, err)
+		}
+	}
+	if src.n != consumed {
+		t.Errorf("underlying body read %d more bytes after the limit was crossed", src.n-consumed)
+	}
+	if consumed > 11 {
+		t.Errorf("underlying body read %d bytes, want at most limit+1 = 11", consumed)
+	}
+}
+
 // TestConnectHTTPCapsOversizedResponseBody confirms a real server's
 // response body larger than maxResponseBodyBytes fails the call with a
 // clear error instead of being read in full (or hanging, against an
