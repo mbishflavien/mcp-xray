@@ -187,6 +187,10 @@ func ConnectHTTP(ctx context.Context, endpoint string, timeout time.Duration, cf
 	// these errors should be what leaks it into a CI log.
 	display := parsed.Redacted()
 
+	if parsed.Scheme == "http" && (len(cfg.Headers) > 0 || parsed.User != nil) && !isLoopbackHost(parsed.Hostname()) {
+		return nil, fmt.Errorf("connect to %s: refusing to send credentials (-header or URL userinfo) over plain http to a non-loopback host; use https, or reach the server through a local tunnel", display)
+	}
+
 	dialer := &net.Dialer{Timeout: timeout}
 	client := &http.Client{
 		Transport: &headerInjectingTransport{
@@ -214,6 +218,23 @@ func ConnectHTTP(ctx context.Context, endpoint string, timeout time.Duration, cf
 		return nil, fmt.Errorf("connect to %s: %w", display, err)
 	}
 	return s, nil
+}
+
+// isLoopbackHost reports whether host (a URL's Hostname(), so with no
+// port or IPv6 brackets) names this machine's loopback interface.
+// Plain http is fine there - nothing leaves the host - which is exactly
+// the local-development case (and every test in this package) that
+// ConnectHTTP's plaintext-credentials check must keep working, while any
+// other host would see an Authorization header cross the network in the
+// clear, readable by anything on the path. Only the literal name
+// "localhost" is trusted by name; anything else must be a loopback IP
+// literal, since an arbitrary hostname can resolve anywhere.
+func isLoopbackHost(host string) bool {
+	if strings.EqualFold(strings.TrimSuffix(host, "."), "localhost") {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
 }
 
 // refuseRedirects always refuses to follow a redirect. The server being

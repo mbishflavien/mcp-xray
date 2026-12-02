@@ -269,6 +269,43 @@ func TestConnectHTTPErrorsRedactURLPassword(t *testing.T) {
 	}
 }
 
+func TestConnectHTTPRefusesPlaintextCredentialsToRemoteHost(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	for _, tc := range []struct {
+		endpoint string
+		cfg      HTTPConfig
+	}{
+		{"http://mcp.example.com/mcp", HTTPConfig{Headers: map[string]string{"Authorization": "Bearer x"}}},
+		{"http://user:pw@mcp.example.com/mcp", HTTPConfig{}},
+		{"http://10.0.0.5:8080/mcp", HTTPConfig{Headers: map[string]string{"X-Api-Key": "k"}}},
+	} {
+		_, err := ConnectHTTP(ctx, tc.endpoint, time.Second, tc.cfg)
+		if err == nil || !strings.Contains(err.Error(), "plain http") {
+			t.Errorf("ConnectHTTP(%q): want a plaintext-credentials refusal, got %v", tc.endpoint, err)
+		}
+	}
+}
+
+func TestIsLoopbackHost(t *testing.T) {
+	for host, want := range map[string]bool{
+		"localhost":         true,
+		"LOCALHOST.":        true,
+		"127.0.0.1":         true,
+		"127.8.9.10":        true,
+		"::1":               true,
+		"10.0.0.5":          false,
+		"mcp.example.com":   false,
+		"localhost.evil.io": false,
+		"0.0.0.0":           false,
+	} {
+		if got := isLoopbackHost(host); got != want {
+			t.Errorf("isLoopbackHost(%q) = %v, want %v", host, got, want)
+		}
+	}
+}
+
 func TestConnectHTTPRejectsBadScheme(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
