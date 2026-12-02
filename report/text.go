@@ -53,9 +53,20 @@ func (textWriter) Write(w io.Writer, r Result) error {
 // escapes every control character. Exported so other terminal-rendering
 // code (for example the dashboard package's live view) can reuse it
 // instead of duplicating the same stripping logic.
+//
+// "Control characters" here goes beyond the C0/C1 controls (Cc) to the
+// invisible format characters (Cf) and Unicode's own line and paragraph
+// separators (Zl, Zp). Cf includes the bidirectional overrides and
+// isolates (U+202A-U+202E, U+2066-U+2069): with them, a server can make a
+// line render in a different order than its bytes - the "Trojan Source"
+// trick - so a tool name or evidence string can visually swap what a
+// reviewer reads, for example making a finding look like it belongs to a
+// different tool. U+2028/U+2029 start a new line in some terminals and
+// would bring back exactly the forged-report-line problem stripping
+// '\n' exists to prevent.
 func SanitizeForTerminal(s string) string {
 	return strings.Map(func(r rune) rune {
-		if unicode.IsControl(r) {
+		if unicode.IsControl(r) || unicode.In(r, unicode.Cf, unicode.Zl, unicode.Zp) {
 			return -1
 		}
 		return r

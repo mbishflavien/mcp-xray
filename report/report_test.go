@@ -80,6 +80,29 @@ func TestTextWriterSanitizesAttackerControlledFields(t *testing.T) {
 	}
 }
 
+// TestSanitizeForTerminalStripsBidiAndLineSeparators confirms the
+// invisible characters that reorder or break a rendered line - bidi
+// overrides/isolates (Trojan Source), zero-width characters, and Unicode
+// line/paragraph separators - are stripped along with C0/C1 controls,
+// while ordinary non-ASCII text survives untouched.
+func TestSanitizeForTerminalStripsBidiAndLineSeparators(t *testing.T) {
+	for _, r := range []rune{
+		'‪', '‫', '‬', '‭', '‮', // embeddings/overrides
+		'⁦', '⁧', '⁨', '⁩', // isolates
+		'​', '‎', '‏', // zero-width space, LRM, RLM
+		' ', ' ', // line/paragraph separator
+		'\u0085', // NEL (C1 control)
+	} {
+		in := "safe" + string(r) + "tool"
+		if got := SanitizeForTerminal(in); got != "safetool" {
+			t.Errorf("SanitizeForTerminal(%q) = %q, want U+%04X stripped", in, got, r)
+		}
+	}
+	if got := SanitizeForTerminal("café 日本 ✓"); got != "café 日本 ✓" {
+		t.Errorf("SanitizeForTerminal() altered ordinary text: %q", got)
+	}
+}
+
 func TestTextWriterNoFindings(t *testing.T) {
 	var buf bytes.Buffer
 	r := sampleResult()
