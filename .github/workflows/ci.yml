@@ -55,10 +55,11 @@ jobs:
         run: go vet ./...
 
       - name: Test
-        # internal/probes instantiates a fresh WASI runtime per sandboxed
-        # call (no caching across probe runs yet); -p 1 avoids running
-        # several packages' tests at once and piling those up
-        # concurrently, since a CI runner's memory is still finite.
+        # internal/probes and internal/sandbox instantiate a fresh WASI
+        # runtime per sandboxed call (only compilation is cached, never
+        # instance state); -p 1 avoids running several packages' tests
+        # at once and piling those runtimes up concurrently, since a CI
+        # runner's memory is still finite.
         run: go test ./... -p 1
 
       - name: Install govulncheck
