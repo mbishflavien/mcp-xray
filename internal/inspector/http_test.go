@@ -195,6 +195,14 @@ func TestValidateHTTPEndpointRejectsBadScheme(t *testing.T) {
 	}
 }
 
+func TestValidateHTTPEndpointRejectsMissingHost(t *testing.T) {
+	for _, endpoint := range []string{"http:///mcp", "https:", "http://:8080/mcp", "https://user@/mcp"} {
+		if _, err := validateHTTPEndpoint(endpoint); err == nil {
+			t.Errorf("validateHTTPEndpoint(%q): want an error for a URL with no host, got nil", endpoint)
+		}
+	}
+}
+
 func TestValidateHTTPEndpointRejectsMalformedURL(t *testing.T) {
 	if _, err := validateHTTPEndpoint("http://exa mple.com"); err == nil {
 		t.Error("validateHTTPEndpoint() with a malformed URL: want an error, got nil")

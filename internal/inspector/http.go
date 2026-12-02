@@ -150,6 +150,14 @@ func validateHTTPEndpoint(endpoint string) (*url.URL, error) {
 	if parsed.Scheme != "http" && parsed.Scheme != "https" {
 		return nil, fmt.Errorf("unsupported scheme %q (must be http or https)", parsed.Scheme)
 	}
+	// "http:///mcp" or "https:" parse fine but name no host at all, and
+	// what net/http then does with an empty host depends on proxy and
+	// environment configuration rather than anything the operator meant -
+	// refuse instead of guessing where a scan with credentials attached
+	// would end up going.
+	if parsed.Hostname() == "" {
+		return nil, fmt.Errorf("URL has no host")
+	}
 	return parsed, nil
 }
 
