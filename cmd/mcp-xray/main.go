@@ -41,10 +41,28 @@ func (f *repeatableFlag) Set(value string) error {
 func main() {
 	code, err := run(os.Args[1:])
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "mcp-xray:", err)
+		fmt.Fprintln(os.Stderr, "mcp-xray:", errorForTerminal(err))
 		os.Exit(1)
 	}
 	os.Exit(code)
+}
+
+// errorForTerminal renders err for stderr with report.SanitizeForTerminal
+// applied - errors here routinely carry text from the server under test
+// (a tool name, a JSON-RPC error message, an HTTP redirect target), and
+// that's the same attacker-controlled text the report itself already
+// refuses to print raw. An errors.Join'd error is sanitized one member
+// at a time and kept one per line, so the only line breaks that survive
+// are the ones mcp-xray itself put there.
+func errorForTerminal(err error) string {
+	if joined, ok := err.(interface{ Unwrap() []error }); ok {
+		parts := make([]string, 0, len(joined.Unwrap()))
+		for _, e := range joined.Unwrap() {
+			parts = append(parts, errorForTerminal(e))
+		}
+		return strings.Join(parts, "\n")
+	}
+	return report.SanitizeForTerminal(err.Error())
 }
 
 // run parses args, runs the scan, and returns the process exit code the
@@ -216,7 +234,7 @@ func run(args []string) (int, error) {
 		findingsOut, scanErr = runner.Run(ctx, session, snap)
 	}
 	if scanErr != nil {
-		fmt.Fprintln(os.Stderr, "mcp-xray: probe error:", scanErr)
+		fmt.Fprintln(os.Stderr, "mcp-xray: probe error:", errorForTerminal(scanErr))
 	}
 
 	if *dashboardMode {

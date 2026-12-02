@@ -3,6 +3,8 @@ package main
 import (
 	"bytes"
 	"context"
+	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -36,6 +38,28 @@ func captureStdout(t *testing.T) func() string {
 		w.Close()
 		os.Stdout = old
 		return <-done
+	}
+}
+
+// TestErrorForTerminalSanitizesServerText confirms escape sequences and
+// newlines inside an error (which routinely quotes server-controlled
+// text) are stripped, while an errors.Join'd error keeps exactly one
+// line per member.
+func TestErrorForTerminalSanitizesServerText(t *testing.T) {
+	err := errors.Join(
+		fmt.Errorf("schema-fuzz/evil\x1b]52;c;cHduZWQ=\x07tool: boom"),
+		fmt.Errorf("auth-bypass/x: server said line one\nmcp-xray: fake line"),
+	)
+	got := errorForTerminal(err)
+	if strings.ContainsRune(got, 0x1b) || strings.ContainsRune(got, 0x07) {
+		t.Errorf("errorForTerminal() kept an escape/bell byte: %q", got)
+	}
+	lines := strings.Split(got, "\n")
+	if len(lines) != 2 {
+		t.Fatalf("errorForTerminal() = %d lines, want 2 (one per joined error): %q", len(lines), got)
+	}
+	if strings.HasPrefix(lines[1], "mcp-xray:") {
+		t.Errorf("a newline inside an error message forged its own line: %q", lines[1])
 	}
 }
 
