@@ -106,35 +106,73 @@ func (s *Session) Snapshot(ctx context.Context) (*CapabilitySnapshot, error) {
 		snap.ServerVersion = init.ServerInfo.Version
 	}
 
-	for tool, err := range s.session.Tools(ctx, nil) {
+	var err error
+	snap.Tools, err = collectPages(ctx, "tools", func(ctx context.Context, cursor string) ([]*mcp.Tool, string, error) {
+		res, err := s.session.ListTools(ctx, &mcp.ListToolsParams{Cursor: cursor})
 		if err != nil {
-			return nil, fmt.Errorf("list tools: %w", err)
+			return nil, "", err
 		}
-		snap.Tools = append(snap.Tools, tool)
-		if len(snap.Tools) >= maxListItems {
-			break
-		}
+		return res.Tools, res.NextCursor, nil
+	})
+	if err != nil {
+		return nil, err
 	}
 
-	for resource, err := range s.session.Resources(ctx, nil) {
+	snap.Resources, err = collectPages(ctx, "resources", func(ctx context.Context, cursor string) ([]*mcp.Resource, string, error) {
+		res, err := s.session.ListResources(ctx, &mcp.ListResourcesParams{Cursor: cursor})
 		if err != nil {
-			return nil, fmt.Errorf("list resources: %w", err)
+			return nil, "", err
 		}
-		snap.Resources = append(snap.Resources, resource)
-		if len(snap.Resources) >= maxListItems {
-			break
-		}
+		return res.Resources, res.NextCursor, nil
+	})
+	if err != nil {
+		return nil, err
 	}
 
-	for prompt, err := range s.session.Prompts(ctx, nil) {
+	snap.Prompts, err = collectPages(ctx, "prompts", func(ctx context.Context, cursor string) ([]*mcp.Prompt, string, error) {
+		res, err := s.session.ListPrompts(ctx, &mcp.ListPromptsParams{Cursor: cursor})
 		if err != nil {
-			return nil, fmt.Errorf("list prompts: %w", err)
+			return nil, "", err
 		}
-		snap.Prompts = append(snap.Prompts, prompt)
-		if len(snap.Prompts) >= maxListItems {
-			break
-		}
+		return res.Prompts, res.NextCursor, nil
+	})
+	if err != nil {
+		return nil, err
 	}
 
 	return snap, nil
+}
+
+// maxListPages caps how many pages collectPages will request for any one
+// list. maxListItems alone doesn't bound pagination: a server answering
+// every page with zero items and a fresh nextCursor never grows the
+// result, so the SDK's own iterators (which have no page limit) would
+// keep requesting pages until snapshotTimeout - a whole minute of
+// pointless round trips. A var so tests can shorten it.
+var maxListPages = 1_000
+
+// collectPages pages through one list method, stopping at the first of:
+// an empty nextCursor, maxListItems items, or maxListPages pages. Like
+// the item cap, hitting the page cap is not an error: whatever was
+// collected so far is still worth scanning.
+func collectPages[T any](ctx context.Context, what string, list func(ctx context.Context, cursor string) (items []*T, next string, err error)) ([]*T, error) {
+	var out []*T
+	cursor := ""
+	for range maxListPages {
+		items, next, err := list(ctx, cursor)
+		if err != nil {
+			return nil, fmt.Errorf("list %s: %w", what, err)
+		}
+		for _, item := range items {
+			out = append(out, item)
+			if len(out) >= maxListItems {
+				return out, nil
+			}
+		}
+		if next == "" {
+			return out, nil
+		}
+		cursor = next
+	}
+	return out, nil
 }

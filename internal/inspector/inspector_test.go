@@ -2,6 +2,8 @@ package inspector
 
 import (
 	"context"
+	"fmt"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -161,6 +163,46 @@ func TestSnapshotBoundsAServerThatNeverAnswersList(t *testing.T) {
 		}
 	case <-time.After(10 * time.Second):
 		t.Fatal("Snapshot() still blocked 10s after a 200ms snapshotTimeout")
+	}
+}
+
+// TestSnapshotCapsPageCount confirms a server returning empty pages with
+// a fresh nextCursor forever is cut off after maxListPages requests -
+// maxListItems never triggers there, since no items ever arrive.
+func TestSnapshotCapsPageCount(t *testing.T) {
+	old := maxListPages
+	maxListPages = 5
+	t.Cleanup(func() { maxListPages = old })
+
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	var toolPages atomic.Int64
+	transport := startRawServer(ctx, t, func(req *jsonrpc.Request) (any, bool) {
+		switch req.Method {
+		case "initialize":
+			return initializeResult(req), true
+		case "tools/list":
+			n := toolPages.Add(1)
+			return map[string]any{"tools": []any{}, "nextCursor": fmt.Sprintf("page-%d", n)}, true
+		case "resources/list":
+			return map[string]any{"resources": []any{}}, true
+		case "prompts/list":
+			return map[string]any{"prompts": []any{}}, true
+		}
+		return nil, false
+	})
+	session, err := Connect(ctx, transport)
+	if err != nil {
+		t.Fatalf("Connect() error: %v", err)
+	}
+	t.Cleanup(func() { _ = session.Close() })
+
+	if _, err := session.Snapshot(ctx); err != nil {
+		t.Fatalf("Snapshot() error: %v", err)
+	}
+	if got := toolPages.Load(); got != 5 {
+		t.Errorf("server saw %d tools/list requests, want exactly maxListPages = 5", got)
 	}
 }
 
