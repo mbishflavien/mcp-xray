@@ -3,6 +3,7 @@ package inspector
 import (
 	"context"
 	"crypto/tls"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -145,7 +146,12 @@ func isForbiddenFieldValueRune(r rune) bool {
 func validateHTTPEndpoint(endpoint string) (*url.URL, error) {
 	parsed, err := url.Parse(endpoint)
 	if err != nil {
-		return nil, fmt.Errorf("invalid URL: %w", err)
+		// *url.Error's message quotes the whole input, password and all;
+		// report only the underlying reason.
+		if uerr, ok := errors.AsType[*url.Error](err); ok {
+			return nil, fmt.Errorf("invalid URL: %w", uerr.Err)
+		}
+		return nil, fmt.Errorf("invalid URL")
 	}
 	if parsed.Scheme != "http" && parsed.Scheme != "https" {
 		return nil, fmt.Errorf("unsupported scheme %q (must be http or https)", parsed.Scheme)
@@ -171,9 +177,15 @@ func validateHTTPEndpoint(endpoint string) (*url.URL, error) {
 // callers already bound that themselves via ctx, exactly as
 // ConnectCommand's callers do today.
 func ConnectHTTP(ctx context.Context, endpoint string, timeout time.Duration, cfg HTTPConfig) (*Session, error) {
-	if _, err := validateHTTPEndpoint(endpoint); err != nil {
-		return nil, fmt.Errorf("connect to %s: %w", endpoint, err)
+	parsed, err := validateHTTPEndpoint(endpoint)
+	if err != nil {
+		return nil, fmt.Errorf("connect to HTTP endpoint: %w", err)
 	}
+	// Every error from here on names the endpoint, so name it with any
+	// userinfo password masked: "https://user:token@host/mcp" is a
+	// perfectly valid way to hand mcp-xray a credential, and none of
+	// these errors should be what leaks it into a CI log.
+	display := parsed.Redacted()
 
 	dialer := &net.Dialer{Timeout: timeout}
 	client := &http.Client{
@@ -199,7 +211,7 @@ func ConnectHTTP(ctx context.Context, endpoint string, timeout time.Duration, cf
 
 	s, err := Connect(ctx, transport)
 	if err != nil {
-		return nil, fmt.Errorf("connect to %s: %w", endpoint, err)
+		return nil, fmt.Errorf("connect to %s: %w", display, err)
 	}
 	return s, nil
 }

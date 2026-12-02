@@ -239,6 +239,36 @@ func TestConnectHTTP(t *testing.T) {
 	}
 }
 
+// TestConnectHTTPErrorsRedactURLPassword confirms a password embedded in
+// the endpoint URL's userinfo never appears in ConnectHTTP's errors -
+// neither when the URL is malformed, nor when it's valid but the
+// connection itself fails.
+func TestConnectHTTPErrorsRedactURLPassword(t *testing.T) {
+	const password = "hunter2-very-secret"
+
+	// A listener that's closed straight away gives a port nothing is
+	// listening on, so the connection attempt fails fast.
+	srv := httptest.NewServer(http.NotFoundHandler())
+	deadURL := strings.Replace(srv.URL, "http://", "http://user:"+password+"@", 1)
+	srv.Close()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	for _, endpoint := range []string{
+		"http://user:" + password + "@exa mple.com/mcp", // malformed
+		deadURL, // valid, but unreachable
+	} {
+		_, err := ConnectHTTP(ctx, endpoint, 2*time.Second, HTTPConfig{})
+		if err == nil {
+			t.Errorf("ConnectHTTP(%q): want an error, got nil", endpoint)
+			continue
+		}
+		if strings.Contains(err.Error(), password) {
+			t.Errorf("ConnectHTTP error %q leaks the URL's password", err)
+		}
+	}
+}
+
 func TestConnectHTTPRejectsBadScheme(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
