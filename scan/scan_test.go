@@ -101,6 +101,33 @@ func TestRunnerBlocksUnsafeTool(t *testing.T) {
 	}
 }
 
+// strayCallProbe calls a hard-coded tool name instead of the one it was
+// handed - the shape of a probe bug the gate must not let through.
+type strayCallProbe struct{ target string }
+
+func (p *strayCallProbe) ID() string { return "stray" }
+
+func (p *strayCallProbe) RunServer(ctx context.Context, sc probe.ServerContext) ([]findings.Finding, error) {
+	_, err := sc.Caller.CallTool(ctx, p.target, nil)
+	return nil, err
+}
+
+// TestRunnerBlocksToolsMissingFromTheSnapshot confirms the gate fails
+// closed: with a policy configured, a call naming a tool the server
+// never advertised is blocked, not passed through unvetted.
+func TestRunnerBlocksToolsMissingFromTheSnapshot(t *testing.T) {
+	caller := &fakeCaller{}
+	runner := NewRunner([]probe.Probe{&strayCallProbe{target: "drop_database"}}, Options{Policy: &blockPolicy{}})
+
+	_, err := runner.Run(context.Background(), caller, testSnapshot())
+	if len(caller.calls) != 0 {
+		t.Errorf("calls = %v, want none: drop_database isn't in the snapshot", caller.calls)
+	}
+	if _, ok := errors.AsType[*probe.BlockedError](err); !ok {
+		t.Errorf("Run() error = %v, want a *probe.BlockedError", err)
+	}
+}
+
 func TestRunnerAggregatesServerProbes(t *testing.T) {
 	caller := &fakeCaller{}
 	runner := NewRunner([]probe.Probe{&fakeServerProbe{id: "server-wide-probe"}}, Options{})

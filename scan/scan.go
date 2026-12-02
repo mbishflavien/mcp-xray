@@ -184,13 +184,21 @@ type gatedCaller struct {
 	snap   probe.Snapshot
 }
 
+// The gate fails closed: a call naming a tool that isn't in the snapshot
+// is blocked rather than waved through. A SafetyPolicy can only judge a
+// tool it can see (its name, its annotations), so a name with no
+// snapshot entry is exactly the case it can't vouch for. Letting it
+// through ungated would mean a probe bug that calls the wrong name - in
+// a built-in probe, or a third-party one built on this package - skips
+// the destructive-tool gate entirely.
 func (g *gatedCaller) CallTool(ctx context.Context, name string, args map[string]any) (*mcp.CallToolResult, error) {
 	if g.policy != nil {
 		tool := g.findTool(name)
-		if tool != nil {
-			if ok, reason := g.policy.Allow(tool); !ok {
-				return nil, &probe.BlockedError{Tool: name, Reason: reason}
-			}
+		if tool == nil {
+			return nil, &probe.BlockedError{Tool: name, Reason: "not in the server's advertised tool list, so the safety policy can't vet it"}
+		}
+		if ok, reason := g.policy.Allow(tool); !ok {
+			return nil, &probe.BlockedError{Tool: name, Reason: reason}
 		}
 	}
 	return g.real.CallTool(ctx, name, args)
