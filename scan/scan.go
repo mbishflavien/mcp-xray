@@ -117,10 +117,25 @@ func (r *Runner) Run(ctx context.Context, caller probe.ToolCaller, snap probe.Sn
 	var all []findings.Finding
 	var errs []error
 
+probes:
 	for _, p := range r.probes {
+		// Once ctx is done (Ctrl-C, or a caller's deadline), stop
+		// starting new work: every remaining probe x tool would otherwise
+		// still spin up its sandbox and attempt a call, each failing on
+		// the dead ctx and burying the one error that matters - that the
+		// scan was cut short - under hundreds of identical ones.
+		if ctx.Err() != nil {
+			errs = append(errs, fmt.Errorf("scan stopped early: %w", ctx.Err()))
+			break
+		}
 		if tp, ok := p.(probe.ToolProbe); ok {
 			r.emit(Event{Kind: EventProbeStarted, ProbeID: p.ID()})
 			for _, tool := range snap.Tools {
+				if ctx.Err() != nil {
+					r.emit(Event{Kind: EventProbeFinished, ProbeID: p.ID()})
+					errs = append(errs, fmt.Errorf("scan stopped early: %w", ctx.Err()))
+					break probes
+				}
 				r.emit(Event{Kind: EventToolStarted, ProbeID: p.ID(), Tool: tool.Name})
 				tc := probe.ToolContext{
 					Caller:      gated,

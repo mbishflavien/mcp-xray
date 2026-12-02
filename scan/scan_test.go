@@ -159,6 +159,36 @@ func TestRunnerChecksEverySnapshotEntryWithTheSameName(t *testing.T) {
 	}
 }
 
+// cancelingCaller cancels the scan's ctx on its first call, simulating
+// Ctrl-C arriving mid-scan.
+type cancelingCaller struct {
+	fakeCaller
+	cancel context.CancelFunc
+}
+
+func (c *cancelingCaller) CallTool(ctx context.Context, name string, args map[string]any) (*mcp.CallToolResult, error) {
+	c.cancel()
+	return c.fakeCaller.CallTool(ctx, name, args)
+}
+
+// TestRunnerStopsOnceTheContextIsDone confirms a canceled scan stops
+// starting new calls and reports why, rather than grinding through
+// every remaining probe x tool against a dead ctx.
+func TestRunnerStopsOnceTheContextIsDone(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	caller := &cancelingCaller{cancel: cancel}
+	runner := NewRunner([]probe.Probe{&fakeToolProbe{id: "a"}, &fakeToolProbe{id: "b"}}, Options{})
+
+	_, err := runner.Run(ctx, caller, testSnapshot())
+	if len(caller.calls) != 1 {
+		t.Errorf("calls = %v, want exactly the one call that canceled the scan", caller.calls)
+	}
+	if !errors.Is(err, context.Canceled) {
+		t.Errorf("Run() error = %v, want it to wrap context.Canceled", err)
+	}
+}
+
 func TestRunnerAggregatesServerProbes(t *testing.T) {
 	caller := &fakeCaller{}
 	runner := NewRunner([]probe.Probe{&fakeServerProbe{id: "server-wide-probe"}}, Options{})
