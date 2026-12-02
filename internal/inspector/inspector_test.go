@@ -3,9 +3,11 @@ package inspector
 import (
 	"context"
 	"fmt"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -203,6 +205,38 @@ func TestSnapshotCapsPageCount(t *testing.T) {
 	}
 	if got := toolPages.Load(); got != 5 {
 		t.Errorf("server saw %d tools/list requests, want exactly maxListPages = 5", got)
+	}
+}
+
+func TestSnapshotTruncatesOversizedServerInfo(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	server := mcp.NewServer(&mcp.Implementation{
+		Name:    strings.Repeat("n", 100_000),
+		Version: strings.Repeat("é", 1_000), // multi-byte, to exercise the rune-boundary cut
+	}, nil)
+	clientTransport, serverTransport := mcp.NewInMemoryTransports()
+	if _, err := server.Connect(ctx, serverTransport, nil); err != nil {
+		t.Fatalf("server.Connect() error: %v", err)
+	}
+	session, err := Connect(ctx, clientTransport)
+	if err != nil {
+		t.Fatalf("Connect() error: %v", err)
+	}
+	t.Cleanup(func() { _ = session.Close() })
+
+	snap, err := session.Snapshot(ctx)
+	if err != nil {
+		t.Fatalf("Snapshot() error: %v", err)
+	}
+	for field, v := range map[string]string{"ServerName": snap.ServerName, "ServerVersion": snap.ServerVersion} {
+		if len(v) > maxServerInfoLen+len("...(truncated)") {
+			t.Errorf("%s is %d bytes, want at most maxServerInfoLen plus the marker", field, len(v))
+		}
+		if !utf8.ValidString(v) {
+			t.Errorf("%s is not valid UTF-8 after truncation", field)
+		}
 	}
 }
 

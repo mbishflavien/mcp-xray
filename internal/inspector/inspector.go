@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os/exec"
 	"time"
+	"unicode/utf8"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -102,8 +103,8 @@ func (s *Session) Snapshot(ctx context.Context) (*CapabilitySnapshot, error) {
 	snap := &CapabilitySnapshot{}
 
 	if init := s.session.InitializeResult(); init != nil && init.ServerInfo != nil {
-		snap.ServerName = init.ServerInfo.Name
-		snap.ServerVersion = init.ServerInfo.Version
+		snap.ServerName = truncateServerInfo(init.ServerInfo.Name)
+		snap.ServerVersion = truncateServerInfo(init.ServerInfo.Version)
 	}
 
 	var err error
@@ -141,6 +142,27 @@ func (s *Session) Snapshot(ctx context.Context) (*CapabilitySnapshot, error) {
 	}
 
 	return snap, nil
+}
+
+// maxServerInfoLen caps the server's self-reported name and version.
+// Both are purely descriptive, yet they head every text report, every
+// SARIF/JSON result, and every single redraw of the live dashboard - an
+// unbounded string there is a free way for a server to bloat every
+// report or flood the operator's terminal. Real names and versions are
+// a few dozen bytes at most.
+const maxServerInfoLen = 256
+
+// truncateServerInfo cuts s to at most maxServerInfoLen bytes, backing
+// off to a UTF-8 rune boundary so the result is never invalid UTF-8.
+func truncateServerInfo(s string) string {
+	if len(s) <= maxServerInfoLen {
+		return s
+	}
+	cut := maxServerInfoLen
+	for cut > 0 && !utf8.RuneStart(s[cut]) {
+		cut--
+	}
+	return s[:cut] + "...(truncated)"
 }
 
 // maxListPages caps how many pages collectPages will request for any one
