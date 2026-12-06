@@ -114,6 +114,25 @@ func TestGenerateMassAssignment(t *testing.T) {
 	}
 }
 
+// TestGenerateIsDeterministic confirms the same schema always yields the
+// same mutations in the same order, so two scans of an unchanged server
+// report their findings identically.
+func TestGenerateIsDeterministic(t *testing.T) {
+	schema := json.RawMessage(`{"type":"object","properties":{"e":{"type":"integer"},"a":{"type":"string"},"c":{"type":"integer"},"b":{"type":"string"},"d":{"type":"number"}}}`)
+	first, _ := Generate("t", schema)
+	for range 20 {
+		again, _ := Generate("t", schema)
+		if len(again) != len(first) {
+			t.Fatalf("got %d mutations, then %d", len(first), len(again))
+		}
+		for i := range first {
+			if first[i].ID != again[i].ID {
+				t.Fatalf("mutation %d: %s, then %s", i, first[i].ID, again[i].ID)
+			}
+		}
+	}
+}
+
 func TestGenerateInvalidSchema(t *testing.T) {
 	_, errMsg := Generate("greet", json.RawMessage(`not json`))
 	if errMsg == "" {

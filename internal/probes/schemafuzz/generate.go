@@ -38,8 +38,11 @@ func Generate(toolName string, schema json.RawMessage) ([]probeproto.Mutation, s
 		})
 	}
 
-	for name, prop := range s.Properties {
-		switch prop.Type {
+	// Sorted, not map order: the same schema must always yield the same
+	// mutations in the same order, or findings (and SARIF results) would
+	// reshuffle between two scans of an unchanged server.
+	for _, name := range schemashape.SortedNames(s) {
+		switch prop := s.Properties[name]; prop.Type {
 		case "string":
 			mutations = append(mutations, stringMutations(toolName, name, base)...)
 		case "number", "integer":
