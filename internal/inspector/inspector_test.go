@@ -2,6 +2,7 @@ package inspector
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"strings"
 	"sync/atomic"
@@ -9,6 +10,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/mbishflavien/mcp-xray/internal/buildinfo"
 	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -237,6 +239,36 @@ func TestSnapshotTruncatesOversizedServerInfo(t *testing.T) {
 		if !utf8.ValidString(v) {
 			t.Errorf("%s is not valid UTF-8 after truncation", field)
 		}
+	}
+}
+
+// TestConnectIdentifiesAsThisBuild confirms the clientInfo a scanned
+// server sees carries mcp-xray's real version, the same one -version and
+// SARIF report.
+func TestConnectIdentifiesAsThisBuild(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	got := make(chan string, 1)
+	transport := startRawServer(ctx, t, func(req *jsonrpc.Request) (any, bool) {
+		if req.Method != "initialize" {
+			return nil, false
+		}
+		var params struct {
+			ClientInfo struct{ Name, Version string } `json:"clientInfo"`
+		}
+		_ = json.Unmarshal(req.Params, &params)
+		got <- params.ClientInfo.Name + " " + params.ClientInfo.Version
+		return initializeResult(req), true
+	})
+	session, err := Connect(ctx, transport)
+	if err != nil {
+		t.Fatalf("Connect() error: %v", err)
+	}
+	t.Cleanup(func() { _ = session.Close() })
+
+	if info, want := <-got, "mcp-xray "+buildinfo.Version; info != want {
+		t.Errorf("server saw clientInfo %q, want %q", info, want)
 	}
 }
 

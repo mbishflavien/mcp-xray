@@ -9,6 +9,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/mbishflavien/mcp-xray/internal/buildinfo"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -29,7 +30,7 @@ type Session struct {
 // ctx passed to client.Connect only bounds the handshake - the SDK
 // detaches the session's own lifetime from it.
 func Connect(ctx context.Context, transport mcp.Transport) (*Session, error) {
-	client := mcp.NewClient(&mcp.Implementation{Name: "mcp-xray", Version: "0.1.0"}, nil)
+	client := mcp.NewClient(&mcp.Implementation{Name: "mcp-xray", Version: buildinfo.Version}, nil)
 
 	hctx, cancel := context.WithTimeout(ctx, handshakeTimeout)
 	defer cancel()

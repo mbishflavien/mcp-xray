@@ -15,6 +15,7 @@ import (
 	"github.com/mbishflavien/mcp-xray/builtinprobes"
 	"github.com/mbishflavien/mcp-xray/dashboard"
 	"github.com/mbishflavien/mcp-xray/findings"
+	"github.com/mbishflavien/mcp-xray/internal/buildinfo"
 	"github.com/mbishflavien/mcp-xray/internal/inspector"
 	"github.com/mbishflavien/mcp-xray/internal/safety"
 	"github.com/mbishflavien/mcp-xray/probe"
@@ -24,10 +25,9 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 )
 
-// version is mcp-xray's own version - not the version of whatever
-// server it's scanning (that's probe.Snapshot.ServerVersion). It feeds
-// -version and report.Result.ToolVersion (SARIF's driver.version).
-const version = "0.1.0"
+// version is mcp-xray's own version (see buildinfo.Version), kept as a
+// short local name for -version and report.Result.ToolVersion.
+const version = buildinfo.Version
 
 // repeatableFlag collects every occurrence of a flag that can be given
 // more than once, such as -allow-tool or -header.
