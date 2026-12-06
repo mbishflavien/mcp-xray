@@ -113,7 +113,10 @@ func Generate(toolName string, schema json.RawMessage) ([]probeproto.Mutation, s
 	base := schemashape.BaseArgs(s)
 	var mutations []probeproto.Mutation
 
-	for name, prop := range s.Properties {
+	// Sorted, not map order, so the same schema always yields the same
+	// mutations in the same order - see schemashape.SortedNames.
+	for _, name := range schemashape.SortedNames(s) {
+		prop := s.Properties[name]
 		cat := matchCategory(name)
 		if cat == nil {
 			continue

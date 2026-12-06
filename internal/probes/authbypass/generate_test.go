@@ -174,6 +174,24 @@ func TestGenerateCapsAnAdversarialSchema(t *testing.T) {
 	}
 }
 
+// TestGenerateIsDeterministic confirms several matching fields always
+// produce their mutations in the same order.
+func TestGenerateIsDeterministic(t *testing.T) {
+	schema := json.RawMessage(`{"type":"object","properties":{"user_id":{"type":"string"},"role":{"type":"string"},"token":{"type":"string"},"org_id":{"type":"integer"},"is_admin":{"type":"boolean"}}}`)
+	first, _ := Generate("t", schema)
+	if len(first) != 5 {
+		t.Fatalf("got %d mutations, want 5", len(first))
+	}
+	for range 20 {
+		again, _ := Generate("t", schema)
+		for i := range first {
+			if first[i].ID != again[i].ID {
+				t.Fatalf("mutation %d: %s, then %s", i, first[i].ID, again[i].ID)
+			}
+		}
+	}
+}
+
 func TestGenerateInvalidSchema(t *testing.T) {
 	_, errMsg := Generate("get_account", json.RawMessage(`not json`))
 	if errMsg == "" {
