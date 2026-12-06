@@ -208,6 +208,44 @@ func TestSARIFWriterIncludesToolVersion(t *testing.T) {
 	}
 }
 
+// writeSARIF renders r as SARIF and decodes it back into this package's
+// own wire types, for tests that check structure rather than raw JSON.
+func writeSARIF(t *testing.T, r Result) sarifLog {
+	t.Helper()
+	var buf bytes.Buffer
+	if err := SARIF().Write(&buf, r); err != nil {
+		t.Fatalf("Write() error: %v", err)
+	}
+	var log sarifLog
+	if err := json.Unmarshal(buf.Bytes(), &log); err != nil {
+		t.Fatalf("SARIF output is not valid JSON: %v\n%s", err, buf.String())
+	}
+	return log
+}
+
+// TestSARIFWriterListsEachRuleOnce confirms every distinct ruleId gets
+// exactly one entry in driver.rules, and each result's ruleIndex points
+// at the entry with its own ruleId.
+func TestSARIFWriterListsEachRuleOnce(t *testing.T) {
+	log := writeSARIF(t, Result{Findings: []findings.Finding{
+		{ProbeID: "schema-fuzz", Kind: "sql_injection", Target: "a", Title: "server said <evil>"},
+		{ProbeID: "rate-limit", Kind: "rate_limit_absent", Target: "a"},
+		{ProbeID: "schema-fuzz", Kind: "sql_injection", Target: "b"},
+	}})
+	run := log.Runs[0]
+	if len(run.Tool.Driver.Rules) != 2 {
+		t.Fatalf("got %d rules, want 2 distinct: %+v", len(run.Tool.Driver.Rules), run.Tool.Driver.Rules)
+	}
+	for _, res := range run.Results {
+		if got := run.Tool.Driver.Rules[res.RuleIndex].ID; got != res.RuleID {
+			t.Errorf("result %s has ruleIndex %d pointing at rule %s", res.RuleID, res.RuleIndex, got)
+		}
+	}
+	if d := run.Tool.Driver.Rules[0].ShortDescription.Text; d != "schema-fuzz probe: sql injection" {
+		t.Errorf("rule description = %q, want it built from the probe ID and Kind only", d)
+	}
+}
+
 func TestSARIFWriterOmitsToolVersionWhenEmpty(t *testing.T) {
 	var buf bytes.Buffer
 	if err := SARIF().Write(&buf, sampleResult()); err != nil {
