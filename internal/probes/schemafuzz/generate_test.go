@@ -104,6 +104,19 @@ func TestGenerateNumberMutation(t *testing.T) {
 	}
 }
 
+func TestGenerateBooleanMutation(t *testing.T) {
+	mutations, _ := Generate("toggle", json.RawMessage(`{"type":"object","properties":{"enabled":{"type":"boolean"}}}`))
+	for _, m := range mutations {
+		if m.ID == "toggle/type-confusion/enabled" {
+			if m.Args["enabled"] != "false" {
+				t.Errorf("enabled = %#v, want the string \"false\"", m.Args["enabled"])
+			}
+			return
+		}
+	}
+	t.Error("no type_confusion mutation for a boolean field")
+}
+
 func TestGenerateMassAssignment(t *testing.T) {
 	counts := kindCounts(t, "greet", `{
 		"type": "object",

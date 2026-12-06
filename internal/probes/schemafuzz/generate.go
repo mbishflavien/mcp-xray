@@ -54,6 +54,19 @@ func Generate(toolName string, schema json.RawMessage) ([]probeproto.Mutation, s
 				Description: fmt.Sprintf("send a string where %q expects a number", name),
 				Args:        args,
 			})
+		case "boolean":
+			// The string "false" is the interesting one: loosely typed
+			// code that checks truthiness rather than type reads any
+			// non-empty string - including "false" - as true, flipping
+			// the flag to the opposite of what the caller asked for.
+			args := schemashape.CloneArgs(base)
+			args[name] = "false"
+			mutations = append(mutations, probeproto.Mutation{
+				ID:          fmt.Sprintf("%s/type-confusion/%s", toolName, name),
+				Kind:        "type_confusion",
+				Description: fmt.Sprintf("send the string \"false\" where %q expects a boolean", name),
+				Args:        args,
+			})
 		}
 	}
 
