@@ -6,7 +6,10 @@
 // resolution) only has to happen in one place.
 package schemashape
 
-import "maps"
+import (
+	"maps"
+	"slices"
+)
 
 // ObjectSchema covers the subset of JSON Schema every probe understands: a
 // flat object with typed properties and a required list. Nested schemas,
@@ -33,25 +36,32 @@ const MaxFields = 200
 
 // Cap trims s down to MaxFields required entries and MaxFields properties,
 // so every downstream step (BaseArgs, a probe's own mutation loop) naturally
-// respects the cap without each needing its own counter. Map iteration
-// order is unspecified, so which fields survive is arbitrary - that's fine,
-// this is a bound on scanner resource use, not a guarantee of which fields
-// get tested.
+// respects the cap without each needing its own counter. The properties
+// kept are the first MaxFields by name, so the same schema is always
+// trimmed the same way - picking survivors by map iteration order would
+// make which fields get tested (and so the whole report) vary run to run.
 func Cap(s ObjectSchema) ObjectSchema {
 	if len(s.Required) > MaxFields {
 		s.Required = s.Required[:MaxFields]
 	}
 	if len(s.Properties) > MaxFields {
 		trimmed := make(map[string]PropertySpec, MaxFields)
-		for name, prop := range s.Properties {
-			if len(trimmed) >= MaxFields {
-				break
-			}
-			trimmed[name] = prop
+		for _, name := range SortedNames(s)[:MaxFields] {
+			trimmed[name] = s.Properties[name]
 		}
 		s.Properties = trimmed
 	}
 	return s
+}
+
+// SortedNames returns s's property names in lexical order. Every probe
+// that generates one mutation per property ranges over this instead of
+// the Properties map directly: Go randomizes map iteration, so ranging
+// over the map made the order of mutations - and therefore of findings
+// in every report, and of results in SARIF that CI diffs between runs -
+// change from one scan of the same server to the next.
+func SortedNames(s ObjectSchema) []string {
+	return slices.Sorted(maps.Keys(s.Properties))
 }
 
 // BaseArgs builds a minimal valid-looking argument set so a probe's own

@@ -25,6 +25,32 @@ func TestBaseArgsFillsEveryKnownType(t *testing.T) {
 	}
 }
 
+func TestSortedNamesIsLexical(t *testing.T) {
+	got := SortedNames(ObjectSchema{Properties: map[string]PropertySpec{"b": {}, "c": {}, "a": {}}})
+	if fmt.Sprint(got) != "[a b c]" {
+		t.Errorf("SortedNames() = %v, want [a b c]", got)
+	}
+}
+
+// TestCapKeepsTheSameFieldsEveryTime confirms an oversized schema is
+// trimmed deterministically - to the first MaxFields names - rather than
+// by whatever order map iteration happens to visit.
+func TestCapKeepsTheSameFieldsEveryTime(t *testing.T) {
+	props := make(map[string]PropertySpec, MaxFields+50)
+	for i := range MaxFields + 50 {
+		props[fmt.Sprintf("field_%04d", i)] = PropertySpec{Type: "string"}
+	}
+	for range 5 {
+		capped := Cap(ObjectSchema{Properties: props})
+		if _, ok := capped.Properties["field_0000"]; !ok {
+			t.Fatal("Cap() dropped field_0000, the lexically first field")
+		}
+		if _, ok := capped.Properties[fmt.Sprintf("field_%04d", MaxFields)]; ok {
+			t.Fatalf("Cap() kept field_%04d, past the first MaxFields names", MaxFields)
+		}
+	}
+}
+
 func TestCloneArgsIsIndependent(t *testing.T) {
 	src := map[string]any{"name": "original"}
 	clone := CloneArgs(src)
