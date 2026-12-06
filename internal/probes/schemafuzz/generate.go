@@ -54,6 +54,7 @@ func Generate(toolName string, schema json.RawMessage) ([]probeproto.Mutation, s
 				Description: fmt.Sprintf("send a string where %q expects a number", name),
 				Args:        args,
 			})
+			mutations = append(mutations, numericBoundaryMutations(toolName, name, string(prop.Type), base)...)
 		case "boolean":
 			// The string "false" is the interesting one: loosely typed
 			// code that checks truthiness rather than type reads any
@@ -82,6 +83,43 @@ func Generate(toolName string, schema json.RawMessage) ([]probeproto.Mutation, s
 	}
 
 	return mutations, ""
+}
+
+// numericBoundaryMutations returns the out-of-range values worth trying
+// for a numeric property: a negative (quantities, counts, and limits are
+// rarely meant to be one, and "-1" often means "everything"), 2^63 (one
+// past int64's maximum, which a server parsing into a 64-bit integer
+// overflows or rejects), and, for an integer field only, a fractional
+// value that a lax parser silently truncates. Each is a schema-valid
+// JSON number, so a server that doesn't range-check accepts it outright.
+func numericBoundaryMutations(toolName, name, propType string, base map[string]any) []probeproto.Mutation {
+	values := []struct {
+		label       string
+		value       any
+		description string
+	}{
+		{"negative", -1, "send -1"},
+		{"int64-overflow", float64(1 << 63), "send 2^63, one past the largest int64"},
+	}
+	if propType == "integer" {
+		values = append(values, struct {
+			label       string
+			value       any
+			description string
+		}{"fractional", 1.5, "send 1.5 to an integer field"})
+	}
+	out := make([]probeproto.Mutation, 0, len(values))
+	for _, v := range values {
+		args := schemashape.CloneArgs(base)
+		args[name] = v.value
+		out = append(out, probeproto.Mutation{
+			ID:          fmt.Sprintf("%s/numeric-boundary/%s/%s", toolName, v.label, name),
+			Kind:        "numeric_boundary",
+			Description: fmt.Sprintf("%s for %q", v.description, name),
+			Args:        args,
+		})
+	}
+	return out
 }
 
 // stringMutation is one (kind, value, description) triple to try for a

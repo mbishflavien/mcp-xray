@@ -2,7 +2,9 @@ package schemafuzz
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
+	"strconv"
 	"testing"
 
 	"github.com/mbishflavien/mcp-xray/internal/probes/schemashape"
@@ -115,6 +117,30 @@ func TestGenerateBooleanMutation(t *testing.T) {
 		}
 	}
 	t.Error("no type_confusion mutation for a boolean field")
+}
+
+func TestGenerateNumericBoundaries(t *testing.T) {
+	for propType, want := range map[string]int{"number": 2, "integer": 3} {
+		counts := kindCounts(t, "list", `{"type":"object","properties":{"limit":{"type":"`+propType+`"}}}`)
+		if counts["numeric_boundary"] != want {
+			t.Errorf("%s field: numeric_boundary count = %d, want %d", propType, counts["numeric_boundary"], want)
+		}
+	}
+
+	mutations, _ := Generate("list", json.RawMessage(`{"type":"object","properties":{"limit":{"type":"integer"}}}`))
+	for _, m := range mutations {
+		if m.ID == "list/numeric-boundary/int64-overflow/limit" {
+			// What matters is that the value a server receives can't fit
+			// an int64. (Its exact digits don't survive the trip anyway:
+			// the host decodes args into float64 across the WASI boundary.)
+			data, _ := json.Marshal(m.Args["limit"])
+			if _, err := strconv.ParseInt(string(data), 10, 64); !errors.Is(err, strconv.ErrRange) {
+				t.Errorf("int64-overflow value %s parses as an int64, want an overflow", data)
+			}
+			return
+		}
+	}
+	t.Error("no int64-overflow mutation")
 }
 
 func TestGenerateMassAssignment(t *testing.T) {
