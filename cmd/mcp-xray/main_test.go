@@ -10,8 +10,10 @@ import (
 	"net/http/httptest"
 	"os"
 	"strings"
+	"sync/atomic"
 	"testing"
 
+	"github.com/mbishflavien/mcp-xray/probe"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -60,6 +62,72 @@ func TestErrorForTerminalSanitizesServerText(t *testing.T) {
 	}
 	if strings.HasPrefix(lines[1], "mcp-xray:") {
 		t.Errorf("a newline inside an error message forged its own line: %q", lines[1])
+	}
+}
+
+// idProbe is a probe that only has an ID, enough for selectProbes.
+type idProbe string
+
+func (p idProbe) ID() string { return string(p) }
+
+func TestSelectProbes(t *testing.T) {
+	all := []probe.Probe{idProbe("a"), idProbe("b"), idProbe("c")}
+	ids := func(ps []probe.Probe) string {
+		var out []string
+		for _, p := range ps {
+			out = append(out, p.ID())
+		}
+		return strings.Join(out, ",")
+	}
+
+	for spec, want := range map[string]string{
+		"":         "a,b,c",
+		"c,a":      "a,c", // keeps the canonical order, not the flag's
+		" b , b ,": "b",
+	} {
+		got, err := selectProbes(all, spec)
+		if err != nil || ids(got) != want {
+			t.Errorf("selectProbes(%q) = (%s, %v), want (%s, nil)", spec, ids(got), err, want)
+		}
+	}
+	for _, spec := range []string{"a,typo", ","} {
+		if _, err := selectProbes(all, spec); err == nil {
+			t.Errorf("selectProbes(%q): want an error, got nil", spec)
+		}
+	}
+}
+
+// TestRunProbesFlagLimitsTheScan confirms -probes really restricts which
+// probes run against a live server, and that an unknown ID fails before
+// anything is contacted.
+func TestRunProbesFlagLimitsTheScan(t *testing.T) {
+	var calls atomic.Int64
+	mcpServer := mcp.NewServer(&mcp.Implementation{Name: "e2e-test-server", Version: "1.0.0"}, nil)
+	mcp.AddTool(mcpServer, &mcp.Tool{Name: "greet", Description: "say hi"},
+		func(_ context.Context, _ *mcp.CallToolRequest, args e2eGreetArgs) (*mcp.CallToolResult, any, error) {
+			calls.Add(1)
+			return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: "Hi " + args.Name}}}, nil, nil
+		})
+	srv := httptest.NewServer(mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return mcpServer }, nil))
+	defer srv.Close()
+
+	if _, err := run([]string{"-probes", "prompt-injection,nope", "-url", srv.URL, "--"}); err == nil || !strings.Contains(err.Error(), "nope") {
+		t.Errorf("run() with an unknown probe: want an error naming it, got %v", err)
+	}
+	if calls.Load() != 0 {
+		t.Fatalf("an invalid -probes still called the server %d times", calls.Load())
+	}
+
+	restore := captureStdout(t)
+	_, err := run([]string{"-timeout", "5s", "-format", "json", "-probes", "prompt-injection", "-url", srv.URL, "--"})
+	restore()
+	if err != nil {
+		t.Fatalf("run() error: %v", err)
+	}
+	// prompt-injection makes exactly one benign call per tool; any of
+	// the other probes would have made several.
+	if calls.Load() != 1 {
+		t.Errorf("server saw %d tool calls, want exactly 1 from prompt-injection alone", calls.Load())
 	}
 }
 

@@ -99,6 +99,7 @@ func run(args []string) (int, error) {
 	var headers repeatableFlag
 	fs.Var(&headers, "header", `send this header ("Name: value") with every HTTP request; only valid with -url (repeatable)`)
 	insecureSkipTLSVerify := fs.Bool("insecure-skip-tls-verify", false, "disable TLS certificate verification for -url (dangerous: only for a server you control using a self-signed certificate)")
+	probeIDs := fs.String("probes", "", "comma-separated probe IDs to run, e.g. prompt-injection,auth-bypass (default: all of rate-limit, schema-fuzz, auth-bypass, prompt-injection)")
 	dashboardMode := fs.Bool("dashboard", false, "show a live terminal dashboard of the scan in progress, instead of a one-shot report")
 	fs.Usage = func() {
 		fmt.Fprintln(fs.Output(), "usage: mcp-xray [flags] -- <command to start the MCP server> [args...]")
@@ -148,6 +149,28 @@ func run(args []string) (int, error) {
 		return 0, err
 	}
 
+	// RateLimit runs first, deliberately: it only ever sends benign,
+	// valid-looking arguments, so its burst (and the latency it measures)
+	// gets a clean, still-fresh connection. Running it after schema-fuzz
+	// or auth-bypass would mean its baseline measurements - and its own
+	// crash detection - could be muddied by whatever those adversarial
+	// probes already did to the target first.
+	// PromptInjection runs last: it makes one single benign call per
+	// tool, the same cost profile as auth-bypass/schema-fuzz's own calls,
+	// and (unlike RateLimit) has no connection-freshness concern of its
+	// own to protect.
+	allProbes := []probe.Probe{
+		builtinprobes.RateLimit(),
+		builtinprobes.SchemaFuzz(),
+		builtinprobes.AuthBypass(),
+		builtinprobes.PromptInjection(),
+	}
+
+	probes, err := selectProbes(allProbes, *probeIDs)
+	if err != nil {
+		return 0, err
+	}
+
 	ctx, cancel := runContext()
 	defer cancel()
 
@@ -182,23 +205,6 @@ func run(args []string) (int, error) {
 	policy.Allowlist = make(map[string]bool, len(allowTools))
 	for _, name := range allowTools {
 		policy.Allowlist[name] = true
-	}
-
-	// RateLimit runs first, deliberately: it only ever sends benign,
-	// valid-looking arguments, so its burst (and the latency it measures)
-	// gets a clean, still-fresh connection. Running it after schema-fuzz
-	// or auth-bypass would mean its baseline measurements - and its own
-	// crash detection - could be muddied by whatever those adversarial
-	// probes already did to the target first.
-	// PromptInjection runs last: it makes one single benign call per
-	// tool, the same cost profile as auth-bypass/schema-fuzz's own calls,
-	// and (unlike RateLimit) has no connection-freshness concern of its
-	// own to protect.
-	probes := []probe.Probe{
-		builtinprobes.RateLimit(),
-		builtinprobes.SchemaFuzz(),
-		builtinprobes.AuthBypass(),
-		builtinprobes.PromptInjection(),
 	}
 
 	var findingsOut []findings.Finding
@@ -299,6 +305,45 @@ func run(args []string) (int, error) {
 // delivering a real os.Interrupt to the test process isn't portable.
 var runContext = func() (context.Context, context.CancelFunc) {
 	return signal.NotifyContext(context.Background(), os.Interrupt)
+}
+
+// selectProbes narrows all to the comma-separated IDs in spec, keeping
+// all's own order (which is deliberate - see where it's built) no matter
+// what order spec lists them in. An empty spec selects everything. An
+// unknown ID is an error rather than silently ignored: a typo in
+// "-probes promt-injection" should never turn into a scan that quietly
+// ran nothing and reported "no findings".
+func selectProbes(all []probe.Probe, spec string) ([]probe.Probe, error) {
+	if strings.TrimSpace(spec) == "" {
+		return all, nil
+	}
+	known := make(map[string]bool, len(all))
+	ids := make([]string, 0, len(all))
+	for _, p := range all {
+		known[p.ID()] = true
+		ids = append(ids, p.ID())
+	}
+	want := map[string]bool{}
+	for _, id := range strings.Split(spec, ",") {
+		id = strings.TrimSpace(id)
+		if id == "" {
+			continue
+		}
+		if !known[id] {
+			return nil, fmt.Errorf("-probes: unknown probe %q (known: %s)", id, strings.Join(ids, ", "))
+		}
+		want[id] = true
+	}
+	if len(want) == 0 {
+		return nil, fmt.Errorf("-probes: no probe IDs given")
+	}
+	var out []probe.Probe
+	for _, p := range all {
+		if want[p.ID()] {
+			out = append(out, p)
+		}
+	}
+	return out, nil
 }
 
 // errScanIncomplete is returned (and so exits 1) whenever a scan stops
