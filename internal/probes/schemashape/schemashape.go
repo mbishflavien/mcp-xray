@@ -26,6 +26,10 @@ type ObjectSchema struct {
 // cares about: its declared JSON type.
 type PropertySpec struct {
 	Type SchemaType `json:"type"`
+	// Enum and Default, when present, are what BaseArgs fills the field
+	// with instead of a type-based placeholder - see BaseArgs.
+	Enum    []any `json:"enum,omitempty"`
+	Default any   `json:"default,omitempty"`
 }
 
 // SchemaType is a JSON Schema "type" keyword, which may be a single type
@@ -97,9 +101,25 @@ func SortedNames(s ObjectSchema) []string {
 
 // BaseArgs builds a minimal valid-looking argument set so a probe's own
 // mutation only varies the field(s) it's actually testing.
+//
+// A field with an enum gets its first allowed value, and one with a
+// default gets that default, before falling back to a placeholder for
+// its type. The baseline has to actually be valid: if a "unit" field
+// only accepts "celsius" or "fahrenheit", sending "mcp-xray-probe" there
+// makes the server reject every mutation of every *other* field for that
+// reason alone - each probe would then read a healthy-looking rejection
+// while never really testing the field it targeted.
 func BaseArgs(s ObjectSchema) map[string]any {
 	args := make(map[string]any, len(s.Properties))
 	for name, prop := range s.Properties {
+		switch {
+		case len(prop.Enum) > 0:
+			args[name] = prop.Enum[0]
+			continue
+		case prop.Default != nil:
+			args[name] = prop.Default
+			continue
+		}
 		switch prop.Type {
 		case "string":
 			args[name] = "mcp-xray-probe"

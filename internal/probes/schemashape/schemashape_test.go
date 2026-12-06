@@ -78,6 +78,29 @@ func TestSchemaTypeAcceptsNullableArrays(t *testing.T) {
 	}
 }
 
+// TestBaseArgsPrefersEnumAndDefault confirms a field constrained to an
+// enum (or given a default) gets a value the server will actually accept,
+// rather than a type-based placeholder it would reject.
+func TestBaseArgsPrefersEnumAndDefault(t *testing.T) {
+	var s ObjectSchema
+	raw := `{"type":"object","properties":{
+		"unit":{"type":"string","enum":["celsius","fahrenheit"]},
+		"days":{"type":"integer","default":3},
+		"both":{"type":"string","enum":["x"],"default":"y"},
+		"plain":{"type":"string"}
+	}}`
+	if err := json.Unmarshal([]byte(raw), &s); err != nil {
+		t.Fatalf("Unmarshal() error: %v", err)
+	}
+	args := BaseArgs(s)
+	want := map[string]any{"unit": "celsius", "days": float64(3), "both": "x", "plain": "mcp-xray-probe"}
+	for name, w := range want {
+		if args[name] != w {
+			t.Errorf("BaseArgs()[%q] = %#v, want %#v", name, args[name], w)
+		}
+	}
+}
+
 func TestCloneArgsIsIndependent(t *testing.T) {
 	src := map[string]any{"name": "original"}
 	clone := CloneArgs(src)
