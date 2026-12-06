@@ -103,6 +103,38 @@ func TestSanitizeForTerminalStripsBidiAndLineSeparators(t *testing.T) {
 	}
 }
 
+// TestTextWriterOrdersBySeverityAndSummarizes confirms findings print
+// most severe first (ties keep scan order) under a per-severity count,
+// without reordering the caller's slice.
+func TestTextWriterOrdersBySeverityAndSummarizes(t *testing.T) {
+	r := Result{ServerName: "s", Findings: []findings.Finding{
+		{Severity: findings.Info, Title: "info-1"},
+		{Severity: findings.Critical, Title: "crit"},
+		{Severity: findings.Low, Title: "low"},
+		{Severity: findings.Info, Title: "info-2"},
+		{Severity: findings.High, Title: "high"},
+	}}
+	var buf bytes.Buffer
+	if err := Text().Write(&buf, r); err != nil {
+		t.Fatalf("Write() error: %v", err)
+	}
+	out := buf.String()
+	if !strings.Contains(out, "5 finding(s): 1 critical, 1 high, 1 low, 2 info") {
+		t.Errorf("missing severity summary, got:\n%s", out)
+	}
+	last := -1
+	for _, title := range []string{"crit", "high", "low", "info-1", "info-2"} {
+		i := strings.Index(out, ": "+title)
+		if i < last {
+			t.Errorf("%q printed out of order, got:\n%s", title, out)
+		}
+		last = i
+	}
+	if r.Findings[0].Title != "info-1" {
+		t.Error("Write() reordered the caller's Findings slice")
+	}
+}
+
 func TestTextWriterNoFindings(t *testing.T) {
 	var buf bytes.Buffer
 	r := sampleResult()

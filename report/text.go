@@ -1,10 +1,14 @@
 package report
 
 import (
+	"cmp"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 	"unicode"
+
+	"github.com/mbishflavien/mcp-xray/findings"
 )
 
 type textWriter struct{}
@@ -20,10 +24,15 @@ func (textWriter) Write(w io.Writer, r Result) error {
 		_, err := fmt.Fprintln(w, "no findings")
 		return err
 	}
-	if _, err := fmt.Fprintf(w, "%d finding(s):\n\n", len(r.Findings)); err != nil {
+	if _, err := fmt.Fprintf(w, "%d finding(s): %s\n\n", len(r.Findings), severitySummary(r.Findings)); err != nil {
 		return err
 	}
-	for _, f := range r.Findings {
+	// Most severe first, so a critical finding is the first thing a
+	// reader sees instead of being buried under a page of info lines.
+	// Stable, so findings of equal severity keep the scan's own order.
+	sorted := slices.Clone(r.Findings)
+	slices.SortStableFunc(sorted, func(a, b findings.Finding) int { return cmp.Compare(b.Severity, a.Severity) })
+	for _, f := range sorted {
 		if _, err := fmt.Fprintf(w, "[%s] %s: %s\n", f.Severity, SanitizeForTerminal(f.Target), SanitizeForTerminal(f.Title)); err != nil {
 			return err
 		}
@@ -39,6 +48,24 @@ func (textWriter) Write(w io.Writer, r Result) error {
 		}
 	}
 	return nil
+}
+
+// severitySummary counts findings per severity, most severe first,
+// omitting severities with none: "1 critical, 3 high, 2 low".
+func severitySummary(fs []findings.Finding) string {
+	var counts [findings.Critical + 1]int
+	for _, f := range fs {
+		if f.Severity >= findings.Info && f.Severity <= findings.Critical {
+			counts[f.Severity]++
+		}
+	}
+	var parts []string
+	for sev := findings.Critical; sev >= findings.Info; sev-- {
+		if counts[sev] > 0 {
+			parts = append(parts, fmt.Sprintf("%d %s", counts[sev], sev))
+		}
+	}
+	return strings.Join(parts, ", ")
 }
 
 // SanitizeForTerminal strips control characters (ANSI/terminal escape
