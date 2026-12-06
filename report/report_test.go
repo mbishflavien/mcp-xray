@@ -271,6 +271,30 @@ func TestSARIFWriterRuleSecuritySeverity(t *testing.T) {
 	}
 }
 
+// TestSARIFWriterFingerprintsAreStable confirms a result's fingerprint
+// depends only on its rule and tool - unchanged when the server's output
+// (message, evidence) differs between scans, different for another tool.
+func TestSARIFWriterFingerprintsAreStable(t *testing.T) {
+	fp := func(f findings.Finding) string {
+		return writeSARIF(t, Result{Findings: []findings.Finding{f}}).Runs[0].Results[0].PartialFingerprints[fingerprintKey]
+	}
+	base := findings.Finding{ProbeID: "schema-fuzz", Kind: "sql_injection", Target: "query", Title: "t1", Evidence: "took 12ms"}
+	rescan := base
+	rescan.Title, rescan.Detail, rescan.Evidence = "t2", "different", "took 40ms"
+	otherTool := base
+	otherTool.Target = "search"
+
+	if fp(base) == "" {
+		t.Fatal("result has no fingerprint")
+	}
+	if fp(base) != fp(rescan) {
+		t.Error("fingerprint changed when only the server's output changed")
+	}
+	if fp(base) == fp(otherTool) {
+		t.Error("two different tools share a fingerprint")
+	}
+}
+
 func TestSARIFWriterOmitsToolVersionWhenEmpty(t *testing.T) {
 	var buf bytes.Buffer
 	if err := SARIF().Write(&buf, sampleResult()); err != nil {

@@ -1,6 +1,8 @@
 package report
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -82,11 +84,27 @@ func securitySeverityScore(sev findings.Severity) string {
 }
 
 type sarifResult struct {
-	RuleID    string          `json:"ruleId"`
-	RuleIndex int             `json:"ruleIndex"`
-	Level     string          `json:"level"`
-	Message   sarifMessage    `json:"message"`
-	Locations []sarifLocation `json:"locations,omitempty"`
+	RuleID              string            `json:"ruleId"`
+	RuleIndex           int               `json:"ruleIndex"`
+	Level               string            `json:"level"`
+	Message             sarifMessage      `json:"message"`
+	Locations           []sarifLocation   `json:"locations,omitempty"`
+	PartialFingerprints map[string]string `json:"partialFingerprints"`
+}
+
+// fingerprintKey names mcp-xray's fingerprint scheme in
+// partialFingerprints; the version suffix lets the scheme change later
+// without colliding with fingerprints computed the old way.
+const fingerprintKey = "mcpXrayFinding/v1"
+
+// sarifFingerprint identifies "the same issue" across scans: one rule
+// against one tool. It deliberately excludes the message, evidence, and
+// timing - those quote the server's output and vary from run to run, so
+// including them would make every rescan look like a brand-new alert
+// (and a fixed one look like it never existed).
+func sarifFingerprint(ruleID, target string) string {
+	sum := sha256.Sum256([]byte(ruleID + "\x00" + target))
+	return hex.EncodeToString(sum[:16])
 }
 
 type sarifMessage struct {
@@ -161,6 +179,7 @@ func (sarifWriter) Write(w io.Writer, r Result) error {
 			Locations: []sarifLocation{{
 				LogicalLocations: []sarifLogicalLocation{{Name: f.Target, Kind: "function"}},
 			}},
+			PartialFingerprints: map[string]string{fingerprintKey: sarifFingerprint(id, f.Target)},
 		})
 	}
 
