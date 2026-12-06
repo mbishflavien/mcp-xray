@@ -48,8 +48,37 @@ type sarifDriver struct {
 // scanning reads its rule metadata from here; with no rules array it has
 // nothing to show for a result's rule beyond the ID itself.
 type sarifRule struct {
-	ID               string       `json:"id"`
-	ShortDescription sarifMessage `json:"shortDescription"`
+	ID               string              `json:"id"`
+	ShortDescription sarifMessage        `json:"shortDescription"`
+	Properties       sarifRuleProperties `json:"properties"`
+}
+
+// sarifRuleProperties carries the two property-bag entries GitHub code
+// scanning acts on: "security" in tags marks the alerts as security
+// alerts, and security-severity (a CVSS-style score, as a string) is what
+// it ranks them by and labels Critical/High/Medium/Low.
+type sarifRuleProperties struct {
+	Tags             []string `json:"tags"`
+	SecuritySeverity string   `json:"security-severity"`
+}
+
+// securitySeverityScore maps a Severity onto GitHub's security-severity
+// bands (>= 9.0 critical, 7.0-8.9 high, 4.0-6.9 medium, 0.1-3.9 low),
+// choosing a value inside each band. Info has no band of its own, so it
+// gets the bottom of "low" rather than a 0.0 that would read as "none".
+func securitySeverityScore(sev findings.Severity) string {
+	switch sev {
+	case findings.Critical:
+		return "9.5"
+	case findings.High:
+		return "8.0"
+	case findings.Medium:
+		return "5.5"
+	case findings.Low:
+		return "3.0"
+	default:
+		return "0.1"
+	}
 }
 
 type sarifResult struct {
@@ -106,6 +135,10 @@ func (sarifWriter) Write(w io.Writer, r Result) error {
 	results := make([]sarifResult, 0, len(r.Findings))
 	rules := []sarifRule{}
 	ruleIndex := map[string]int{}
+	// A rule's severity is the worst any of its results reached: the
+	// same check can produce, say, a medium internal error on one tool
+	// and a high crash on another.
+	var ruleSeverity []findings.Severity
 	for _, f := range r.Findings {
 		message := f.Title
 		if f.Detail != "" {
@@ -117,7 +150,9 @@ func (sarifWriter) Write(w io.Writer, r Result) error {
 			idx = len(rules)
 			ruleIndex[id] = idx
 			rules = append(rules, sarifRule{ID: id, ShortDescription: sarifMessage{Text: sarifRuleDescription(f)}})
+			ruleSeverity = append(ruleSeverity, f.Severity)
 		}
+		ruleSeverity[idx] = max(ruleSeverity[idx], f.Severity)
 		results = append(results, sarifResult{
 			RuleID:    id,
 			RuleIndex: idx,
@@ -127,6 +162,13 @@ func (sarifWriter) Write(w io.Writer, r Result) error {
 				LogicalLocations: []sarifLogicalLocation{{Name: f.Target, Kind: "function"}},
 			}},
 		})
+	}
+
+	for i := range rules {
+		rules[i].Properties = sarifRuleProperties{
+			Tags:             []string{"security"},
+			SecuritySeverity: securitySeverityScore(ruleSeverity[i]),
+		}
 	}
 
 	log := sarifLog{

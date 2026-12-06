@@ -246,6 +246,31 @@ func TestSARIFWriterListsEachRuleOnce(t *testing.T) {
 	}
 }
 
+// TestSARIFWriterRuleSecuritySeverity confirms each rule is tagged as a
+// security rule and scored by the worst severity any of its results
+// reached, in GitHub's banding.
+func TestSARIFWriterRuleSecuritySeverity(t *testing.T) {
+	log := writeSARIF(t, Result{Findings: []findings.Finding{
+		{ProbeID: "schema-fuzz", Kind: "sql_injection", Severity: findings.Medium},
+		{ProbeID: "schema-fuzz", Kind: "sql_injection", Severity: findings.High},
+		{ProbeID: "prompt-injection", Kind: "hidden", Severity: findings.Critical},
+		{ProbeID: "rate-limit", Kind: "absent", Severity: findings.Info},
+	}})
+	want := map[string]string{
+		"schema-fuzz/sql_injection": "8.0",
+		"prompt-injection/hidden":   "9.5",
+		"rate-limit/absent":         "0.1",
+	}
+	for _, rule := range log.Runs[0].Tool.Driver.Rules {
+		if rule.Properties.SecuritySeverity != want[rule.ID] {
+			t.Errorf("rule %s security-severity = %q, want %q", rule.ID, rule.Properties.SecuritySeverity, want[rule.ID])
+		}
+		if len(rule.Properties.Tags) != 1 || rule.Properties.Tags[0] != "security" {
+			t.Errorf("rule %s tags = %v, want [security]", rule.ID, rule.Properties.Tags)
+		}
+	}
+}
+
 func TestSARIFWriterOmitsToolVersionWhenEmpty(t *testing.T) {
 	var buf bytes.Buffer
 	if err := SARIF().Write(&buf, sampleResult()); err != nil {
