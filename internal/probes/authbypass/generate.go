@@ -121,7 +121,7 @@ func Generate(toolName string, schema json.RawMessage) ([]probeproto.Mutation, s
 		if cat == nil {
 			continue
 		}
-		value, ok := cat.value(prop.Type)
+		value, ok := cat.value(string(prop.Type))
 		if !ok {
 			continue
 		}

@@ -7,6 +7,7 @@
 package schemashape
 
 import (
+	"encoding/json"
 	"maps"
 	"slices"
 )
@@ -16,7 +17,7 @@ import (
 // $ref, oneOf/anyOf, and array item schemas are not resolved; properties
 // using them are skipped rather than guessed at.
 type ObjectSchema struct {
-	Type       string                  `json:"type"`
+	Type       SchemaType              `json:"type"`
 	Properties map[string]PropertySpec `json:"properties"`
 	Required   []string                `json:"required"`
 }
@@ -24,7 +25,37 @@ type ObjectSchema struct {
 // PropertySpec is the one piece of a property's schema every probe here
 // cares about: its declared JSON type.
 type PropertySpec struct {
-	Type string `json:"type"`
+	Type SchemaType `json:"type"`
+}
+
+// SchemaType is a JSON Schema "type" keyword, which may be a single type
+// name ("string") or an array of them (["string", "null"]). The array
+// form is how JSON Schema spells a nullable field, and generators emit it
+// routinely - pydantic does for every Optional[...] - so rejecting it
+// would fail the whole schema's parse, leaving a tool with even one
+// nullable field completely unprobed. An array resolves to its first
+// non-"null" entry: the type a caller is expected to actually send. Any
+// other shape (a number, an object) resolves to "", the same "unknown
+// type, skip the field" treatment an unsupported type name gets.
+type SchemaType string
+
+func (t *SchemaType) UnmarshalJSON(data []byte) error {
+	var single string
+	if err := json.Unmarshal(data, &single); err == nil {
+		*t = SchemaType(single)
+		return nil
+	}
+	var many []string
+	if err := json.Unmarshal(data, &many); err == nil {
+		for _, name := range many {
+			if name != "null" {
+				*t = SchemaType(name)
+				return nil
+			}
+		}
+	}
+	*t = ""
+	return nil
 }
 
 // MaxFields caps how many required entries and how many properties a probe

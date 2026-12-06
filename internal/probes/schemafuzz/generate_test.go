@@ -133,6 +133,25 @@ func TestGenerateIsDeterministic(t *testing.T) {
 	}
 }
 
+// TestGenerateHandlesNullableFields confirms a schema using the
+// ["type", "null"] array form still gets fuzzed - previously one nullable
+// field failed the whole parse and the tool got no mutations at all.
+func TestGenerateHandlesNullableFields(t *testing.T) {
+	mutations, errMsg := Generate("search", json.RawMessage(`{"type":"object","properties":{"q":{"type":"string"},"limit":{"type":["integer","null"]}}}`))
+	if errMsg != "" {
+		t.Fatalf("Generate() error: %s", errMsg)
+	}
+	var sawLimit bool
+	for _, m := range mutations {
+		if m.ID == "search/type-confusion/limit" {
+			sawLimit = true
+		}
+	}
+	if !sawLimit {
+		t.Error("no type-confusion mutation for the nullable integer field \"limit\"")
+	}
+}
+
 func TestGenerateInvalidSchema(t *testing.T) {
 	_, errMsg := Generate("greet", json.RawMessage(`not json`))
 	if errMsg == "" {

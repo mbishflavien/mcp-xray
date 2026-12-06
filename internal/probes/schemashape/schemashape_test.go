@@ -1,6 +1,7 @@
 package schemashape
 
 import (
+	"encoding/json"
 	"fmt"
 	"testing"
 )
@@ -48,6 +49,32 @@ func TestCapKeepsTheSameFieldsEveryTime(t *testing.T) {
 		if _, ok := capped.Properties[fmt.Sprintf("field_%04d", MaxFields)]; ok {
 			t.Fatalf("Cap() kept field_%04d, past the first MaxFields names", MaxFields)
 		}
+	}
+}
+
+// TestSchemaTypeAcceptsNullableArrays confirms the array form of "type"
+// parses instead of failing the whole schema, resolving to the first
+// non-null type.
+func TestSchemaTypeAcceptsNullableArrays(t *testing.T) {
+	var s ObjectSchema
+	raw := `{"type":"object","properties":{
+		"a":{"type":"string"},
+		"b":{"type":["integer","null"]},
+		"c":{"type":["null","boolean"]},
+		"d":{"type":["null"]},
+		"e":{"type":7}
+	}}`
+	if err := json.Unmarshal([]byte(raw), &s); err != nil {
+		t.Fatalf("Unmarshal() error: %v", err)
+	}
+	want := map[string]SchemaType{"a": "string", "b": "integer", "c": "boolean", "d": "", "e": ""}
+	for name, w := range want {
+		if got := s.Properties[name].Type; got != w {
+			t.Errorf("property %q type = %q, want %q", name, got, w)
+		}
+	}
+	if s.Type != "object" {
+		t.Errorf("schema type = %q, want object", s.Type)
 	}
 }
 
