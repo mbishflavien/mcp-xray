@@ -112,7 +112,12 @@ func NewRunner(probes []probe.Probe, opts Options) *Runner {
 // abort the run: its error is joined into the returned error and every
 // other probe still runs.
 func (r *Runner) Run(ctx context.Context, caller probe.ToolCaller, snap probe.Snapshot) ([]findings.Finding, error) {
+	// The gate vets against every advertised entry (see findTools), but
+	// probes run against each tool name once: a server listing a name
+	// twice would otherwise get every probe's calls - and report every
+	// finding - twice over.
 	gated := &gatedCaller{real: caller, policy: r.opts.Policy, snap: snap}
+	snap.Tools = uniqueToolsByName(snap.Tools)
 
 	var all []findings.Finding
 	var errs []error
@@ -187,6 +192,21 @@ func (r *Runner) emit(e Event) {
 	if r.opts.OnEvent != nil {
 		r.opts.OnEvent(e)
 	}
+}
+
+// uniqueToolsByName returns tools with every repeated name after its
+// first occurrence dropped, preserving order. It returns a new slice, so
+// the caller's snapshot (and the gate's copy of it) is left untouched.
+func uniqueToolsByName(tools []*mcp.Tool) []*mcp.Tool {
+	seen := make(map[string]bool, len(tools))
+	out := make([]*mcp.Tool, 0, len(tools))
+	for _, t := range tools {
+		if !seen[t.Name] {
+			seen[t.Name] = true
+			out = append(out, t)
+		}
+	}
+	return out
 }
 
 // gatedCaller wraps a real probe.ToolCaller so every call is checked

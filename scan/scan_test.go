@@ -3,6 +3,7 @@ package scan
 import (
 	"context"
 	"errors"
+	"fmt"
 	"testing"
 
 	"github.com/mbishflavien/mcp-xray/findings"
@@ -186,6 +187,29 @@ func TestRunnerStopsOnceTheContextIsDone(t *testing.T) {
 	}
 	if !errors.Is(err, context.Canceled) {
 		t.Errorf("Run() error = %v, want it to wrap context.Canceled", err)
+	}
+}
+
+// TestRunnerProbesEachToolNameOnce confirms a name the server advertises
+// twice is probed once, not once per listing - while the gate still vets
+// both listings (TestRunnerChecksEverySnapshotEntryWithTheSameName).
+func TestRunnerProbesEachToolNameOnce(t *testing.T) {
+	caller := &fakeCaller{}
+	snap := probe.Snapshot{Tools: []*mcp.Tool{{Name: "a"}, {Name: "b"}, {Name: "a"}}}
+	runner := NewRunner([]probe.Probe{&fakeToolProbe{id: "p"}}, Options{Policy: &blockPolicy{}})
+
+	found, err := runner.Run(context.Background(), caller, snap)
+	if err != nil {
+		t.Fatalf("Run() error: %v", err)
+	}
+	if fmt.Sprint(caller.calls) != "[a b]" {
+		t.Errorf("calls = %v, want [a b]", caller.calls)
+	}
+	if len(found) != 2 {
+		t.Errorf("got %d findings, want 2 (one per distinct tool)", len(found))
+	}
+	if len(snap.Tools) != 3 {
+		t.Errorf("Run() modified the caller's snapshot: %d tools, want 3", len(snap.Tools))
 	}
 }
 
